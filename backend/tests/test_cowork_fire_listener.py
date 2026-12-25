@@ -181,17 +181,90 @@ def test_secret_handling_identical_for_both_runners(listener):
 
 # ── 실행기 분기: claude -p vs OpenCode (task#348) ──────────────────────
 
-def test_runner_argv_claude_is_native_absolute_path(listener):
+def test_runner_argv_claude_is_native_absolute_path(listener, monkeypatch):
     """ⓑ `/` 없는 model(예: opus)의 argv[0]은 네이티브 `~/.local/bin/claude` **절대경로**다 (task#389).
 
     옛 단언은 bare `"claude"`(PATH 해석)였다. 리스너 plist PATH 맨 앞이 fnm npm 전역이라,
     npm `claude-code` 업그레이드가 postinstall을 건너뛰자 shebang 없는 스크립트가 실행돼
     이틀간 전 회차가 `Exec format error`로 죽었다 — PATH 의존 자체가 결함이었다.
+
+    공용 래퍼(taebro-infra bin/claude-p)가 **없는** 조건의 단언이다 — 래퍼가 깔린 호스트에서도 흔들리지 않게 경로를 없는 곳으로 고정한다.
+    래퍼가 있을 때(argv[0]=래퍼, 진짜 실행 파일은 환경 CLAUDE_BIN 의 같은 절대경로)는 아래 wrapper 테스트가 잰다.
     """
+    monkeypatch.setenv("CLAUDE_P_WRAPPER", "/nonexistent/claude-p")
     assert listener._runner_argv("opus") == [
         str(Path.home() / ".local" / "bin" / "claude"), "-p", "--model", "opus",
         "--allowedTools", "Bash,WebSearch,WebFetch,Read,Write",
     ]
+
+
+def _wrapper_file(tmp_path):
+    p = tmp_path / "claude-p"
+    p.write_text("#!/bin/sh\nexit 0\n")
+    p.chmod(0o755)
+    return p
+
+
+NATIVE = str(Path.home() / ".local" / "bin" / "claude")
+CLAUDE_TOOLS = ["--allowedTools", "Bash,WebSearch,WebFetch,Read,Write"]
+
+
+def test_wrapper_runner_argv_is_the_wrapper_when_executable(listener, monkeypatch, tmp_path):
+    """공용 래퍼(taebro-infra bin/claude-p)가 실행 가능하면 argv[0] 만 래퍼 — 나머지 인자는 그대로다."""
+    w = _wrapper_file(tmp_path)
+    monkeypatch.setenv("CLAUDE_P_WRAPPER", str(w))
+    assert listener._runner_argv("opus") == [str(w), "-p", "--model", "opus"] + CLAUDE_TOOLS
+
+
+def test_wrapper_absent_runner_argv_stays_the_native_absolute_path(listener, monkeypatch, tmp_path):
+    """래퍼가 없거나 실행 불가이면 지금과 같다 — 기록 때문에 루틴이 멈추지 않게."""
+    monkeypatch.setenv("CLAUDE_P_WRAPPER", str(tmp_path / "없음"))
+    assert listener._runner_argv("opus") == [NATIVE, "-p", "--model", "opus"] + CLAUDE_TOOLS
+    w = _wrapper_file(tmp_path)
+    w.chmod(0o644)
+    monkeypatch.setenv("CLAUDE_P_WRAPPER", str(w))
+    assert listener._runner_argv("opus")[0] == NATIVE
+
+
+def test_wrapper_spawn_env_carries_native_bin_and_tag_for_claude_only(listener, monkeypatch, tmp_path):
+    """래퍼는 진짜 claude 를 환경 CLAUDE_BIN 으로 찾는다 — PATH 의 깨진 npm claude 를 집지 않게 네이티브 절대경로를 건넨다(task#389)."""
+    w = _wrapper_file(tmp_path)
+    monkeypatch.setenv("CLAUDE_P_WRAPPER", str(w))
+    proc, _ = listener._spawn_proc("트리거", "opus")
+    assert proc.args[0] == str(w)
+    assert proc.kwargs["env"]["CLAUDE_BIN"] == NATIVE
+    assert proc.kwargs["env"]["CLAUDE_P_TAG"] == "portfolion/cowork-fire"
+    assert proc.kwargs["env"]["PORTFOLION_API_KEY"] == FAKE_KEY  # 기존 키 주입은 그대로
+    proc, _ = listener._spawn_proc("트리거", "opencode/x")
+    assert proc.args[0].endswith("opencode")
+    assert "CLAUDE_P_TAG" not in proc.kwargs["env"]
+    assert "CLAUDE_BIN" not in proc.kwargs["env"]
+
+
+def test_wrapper_preflight_probes_the_native_claude_not_the_wrapper(listener, monkeypatch, tmp_path):
+    """`--version` 사전 점검 대상은 래퍼가 아니라 진짜 실행 파일이다 — 래퍼로 하면 점검마다 빈 기록 줄이 남고 네이티브 고장을 못 잡을 수 있다."""
+    w = _wrapper_file(tmp_path)
+    monkeypatch.setenv("CLAUDE_P_WRAPPER", str(w))
+    assert listener._runner_exe("opus") == NATIVE
+    assert listener._runner_exe("opencode/muse-spark-1.3-contributor-free").endswith("opencode")
+
+
+def test_wrapper_fire_preflight_ignores_argv0_even_when_it_is_the_wrapper(real_exec, monkeypatch, tmp_path):
+    """fire 핸들러는 `_runner_argv(...)[0]`이 아니라 `_runner_exe` 로 점검한다 — argv[0] 이 깨져 있어도(래퍼 자리) 점검은 정상 실행기를 본다."""
+    monkeypatch.setattr(real_exec, "_runner_argv", lambda model: [str(_broken_runner(tmp_path)), "-p", "--model", model])
+    monkeypatch.setattr(real_exec, "_runner_exe", lambda model: str(_healthy_runner(tmp_path)))
+    # 전량 모드는 큐 적재만 하고(fixture 가 `_enqueue_chunks` 를 바꿔치기) 스폰하지 않는다 — argv[0] 이 깨져 있어도 점검 결과만 본다.
+    code, body = _post_fire(real_exec, {"text": "야간", "tickers": ["A"], "model": "sonnet"})
+    assert code == 200 and body == {"ok": True, "run": "queued", "chunks": 1}, body
+    assert len(real_exec._enqueued) == 1
+
+
+def test_wrapper_never_leaves_a_path_based_claude_in_argv(listener, monkeypatch, tmp_path):
+    """어느 조건에서도 argv[0] 은 래퍼 또는 네이티브 절대경로다 — PATH 기반 `claude` 문자열은 없다(task#389 규칙)."""
+    for wrapper in (str(_wrapper_file(tmp_path)), "/nonexistent/claude-p"):
+        monkeypatch.setenv("CLAUDE_P_WRAPPER", wrapper)
+        argv0 = listener._runner_argv("opus")[0]
+        assert argv0 in (wrapper, NATIVE) and argv0 != "claude"
 
 
 def test_runner_argv_opencode_branch(listener):
@@ -509,7 +582,9 @@ def real_exec(listener, monkeypatch):
 
 
 def _point_runner_at(listener, monkeypatch, path):
+    # 사전 점검은 `_runner_exe`(진짜 실행 파일)를 본다 — argv[0] 이 래퍼여도 점검 대상은 래퍼가 아니다(아래 wrapper 테스트).
     monkeypatch.setattr(listener, "_runner_argv", lambda model: [str(path), "-p", "--model", model])
+    monkeypatch.setattr(listener, "_runner_exe", lambda model: str(path))
 
 
 def test_broken_runner_fails_bulk_fire_with_500_and_empty_queue(real_exec, monkeypatch, tmp_path):
