@@ -6,7 +6,11 @@
 실 키·홈 디렉터리는 건드리지 않는다(`_env_value`·`RUN_DIR`·`Popen` 전부 monkeypatch).
 """
 import importlib.util
+import json
+import os
+import signal
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -87,6 +91,11 @@ def listener(monkeypatch, tmp_path):
         return p
 
     monkeypatch.setattr(mod.subprocess, "Popen", fake_popen)
+    # 가짜 proc 의 pid 는 4242 고정이다 — 종료 코드가 진짜 `os.killpg(4242, …)` 를 부르면 이 머신의 실제 그룹에 신호가 간다.
+    # 기록만 하고 보내지 않는다(진짜 프로세스 트리를 쓰는 시험은 이 fixture 를 쓰지 않는다).
+    killpgs = []
+    monkeypatch.setattr(mod.os, "killpg", lambda pgid, sig: killpgs.append((pgid, sig)))
+    mod._killpgs = killpgs
     monkeypatch.setattr(mod, "RUN_DIR", tmp_path / "runs")
     monkeypatch.setattr(mod, "_env_value", lambda key: FAKE_KEY if key == "COWORK_API_KEY" else "tok")
     # 같은 초 2회 fire를 재현 — ts가 초 단위인 한 이름 충돌은 실재한다.
@@ -387,7 +396,9 @@ def test_hung_session_is_killed_and_run_continues(listener, capsys):
     """세션이 안 끝나면 죽이고 다음 청크로 간다 — 무한 대기는 워커를 영구 정지시킨다."""
     _FakeProc.hang = True
     listener._run_chunks("야간", _tickers(4), "sonnet", 2)
-    assert all(p.killed for p in listener._calls), "타임아웃 세션을 죽이지 않았다"
+    # 래퍼가 직접 자식이라 proc.kill()(래퍼만 SIGKILL)로는 진짜 claude 가 고아로 남는다 — 그룹에 TERM → KILL 을 보낸다.
+    assert not any(p.killed for p in listener._calls), "proc.kill() 로 래퍼만 죽이면 진짜 claude 가 고아로 남는다"
+    assert listener._killpgs == [(4242, signal.SIGTERM), (4242, signal.SIGKILL)] * 2, listener._killpgs
     assert "타임아웃" in capsys.readouterr().out
     assert len(listener._calls) == 2
 
@@ -627,3 +638,129 @@ def test_paths_live_under_the_runtime_place():
     mod = _load()
     assert mod.ENV_FILE == Path.home() / "runtime" / "portfolion" / "prod" / ".env"
     assert mod.RUN_DIR == Path.home() / "runtime" / "portfolion" / "routine-runs"
+
+
+# ── 시간 초과 종료는 프로세스 그룹 단위다(래퍼가 직접 자식 — 래퍼만 SIGKILL 하면 진짜 claude 가 고아로 남는다) ──
+# 아래 시험은 **진짜 프로세스 트리**를 쓴다 — `listener` fixture(Popen·os.killpg 를 가짜로 바꿈)를 쓰지 않는다.
+
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def _wait_for(cond, timeout=5.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.02)
+    return cond()
+
+
+def _read_pid(path):
+    assert _wait_for(lambda: path.exists() and path.read_text().strip()), f"{path} 가 안 생겼다"
+    return int(path.read_text().strip())
+
+
+def _spawn_tree(tmp_path, ignore_term=False):
+    """래퍼 역할의 부모(bash)가 `start_new_session=True` 로 뜨고, 그 아래 오래 자는 자식이 하나 있다 — 리스너가 만드는 모양."""
+    pidfile = tmp_path / "child.pid"
+    script = tmp_path / "parent.sh"
+    script.write_text("#!/bin/bash\n" + ("trap '' TERM\n" if ignore_term else "")
+                      + f"sleep 300 &\necho $! > {pidfile}\nwait\n")
+    script.chmod(0o755)
+    proc = _REAL_POPEN([str(script)], start_new_session=True, stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return proc, _read_pid(pidfile)
+
+
+def _reap(proc, child):
+    """시험이 새는 것을 막는다 — 남은 그룹을 정리하고 부모를 회수한다."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):  # macOS 는 좀비만 남은 그룹에 EPERM 을 돌려준다
+        pass
+    proc.wait(timeout=5)
+    _wait_for(lambda: not _alive(child))
+
+
+def test_control_plain_kill_leaves_the_child_orphaned(tmp_path):
+    """대조군: 지금까지의 `proc.kill()` 은 부모(래퍼)만 죽이고 자식(진짜 claude)을 남긴다 — 이 하네스가 고아를 볼 수 있다는 증거."""
+    proc, child = _spawn_tree(tmp_path)
+    try:
+        proc.kill()
+        proc.wait(timeout=5)
+        time.sleep(0.2)
+        assert _alive(child), "proc.kill() 이 자식까지 죽였다 — 고아 재현이 안 된다"
+    finally:
+        _reap(proc, child)
+
+
+def test_stop_group_kills_parent_and_child(tmp_path):
+    """그룹 TERM 으로 부모(래퍼)·자식(claude)이 모두 끝난다."""
+    listener = _load()
+    proc, child = _spawn_tree(tmp_path)
+    try:
+        listener._stop_group(proc, grace=5)
+        assert proc.poll() is not None, "부모가 안 끝났다"
+        assert _wait_for(lambda: not _alive(child)), "자식이 고아로 남았다"
+    finally:
+        _reap(proc, child)
+
+
+def test_stop_group_escalates_to_kill_after_grace(tmp_path):
+    """TERM 을 무시하는 부모·자식은 유예 뒤 그룹 KILL 로 끝난다."""
+    listener = _load()
+    proc, child = _spawn_tree(tmp_path, ignore_term=True)
+    try:
+        t0 = time.monotonic()
+        listener._stop_group(proc, grace=0.5)
+        assert time.monotonic() - t0 < 5, "유예가 끝나도 KILL 이 안 나갔다"
+        assert proc.poll() is not None, "TERM 무시 부모가 KILL 로도 안 끝났다"
+        assert _wait_for(lambda: not _alive(child)), "TERM 무시 자식이 남았다"
+    finally:
+        _reap(proc, child)
+
+
+def test_stop_group_tolerates_an_already_gone_group(tmp_path):
+    """이미 끝난 세션(그룹 없음)에 불러도 예외가 없다 — 시간 초과 직전에 막 끝난 경우."""
+    listener = _load()
+    proc = _REAL_POPEN(["/usr/bin/true"], start_new_session=True)
+    proc.wait(timeout=5)
+    listener._stop_group(proc, grace=1)  # ProcessLookupError 를 삼켜야 한다
+
+
+WRAPPER_REAL = Path.home() / "runtime" / "taebro-infra" / "bin" / "claude-p"
+
+
+@pytest.mark.skipif(not os.access(WRAPPER_REAL, os.X_OK), reason="공용 래퍼 미설치 호스트")
+def test_stop_group_lets_the_real_wrapper_record_one_usage_line(tmp_path):
+    """진짜 래퍼(claude-p)와 오래 자는 가짜 claude 로: 그룹 TERM 이면 래퍼가 호출 줄을 **한 줄** 남기고 자식도 죽는다.
+
+    SIGKILL 이었다면 래퍼가 신호를 못 받아 줄이 안 남고(사용량 누락) 자식은 고아가 된다.
+    """
+    listener = _load()
+    pidfile = tmp_path / "claude.pid"
+    fake = tmp_path / "fake-claude"
+    fake.write_text(f"#!/bin/bash\necho $$ > {pidfile}\nsleep 300\n")
+    fake.chmod(0o755)
+    usage = tmp_path / "usage"
+    env = {**os.environ, "CLAUDE_BIN": str(fake), "CLAUDE_P_TAG": "test/stop-group", "CLAUDE_USAGE_DIR": str(usage)}
+    proc = _REAL_POPEN([str(WRAPPER_REAL), "-p", "--model", "x"], env=env, start_new_session=True,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    child = _read_pid(pidfile)
+    try:
+        listener._stop_group(proc, grace=10)
+        assert proc.poll() is not None, "래퍼가 안 끝났다"
+        assert _wait_for(lambda: not _alive(child)), "가짜 claude 가 고아로 남았다"
+        files = list(usage.glob("calls-*.jsonl"))
+        assert len(files) == 1, files
+        lines = files[0].read_text().splitlines()
+        assert len(lines) == 1, lines
+        rec = json.loads(lines[0])
+        assert rec["tag"] == "test/stop-group" and rec["exit"] != 0, rec
+    finally:
+        _reap(proc, child)
