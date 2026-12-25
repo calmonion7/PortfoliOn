@@ -90,17 +90,50 @@ def _env_value(key: str) -> str:
     return ""
 
 
+def _claude_p():
+    """공용 래퍼(taebro-infra bin/claude-p) 경로 — 실행 가능할 때만, 없으면 None. 경로 재정의: 환경 CLAUDE_P_WRAPPER(테스트·점검용).
+
+    래퍼를 거치면 호출마다 모델별 $·토큰과 계정 세션·주간 %가 ~/runtime/claude-usage/calls-YYYY-MM.jsonl 에
+    꼬리표 `portfolion/cowork-fire`(`_runner_env`)와 함께 남는다(catalyst /usage). 래퍼는 인자·stdin 프롬프트·종료코드·표준 에러를 그대로 통과시킨다.
+    """
+    wrapper = os.environ.get("CLAUDE_P_WRAPPER") or str(Path.home() / "runtime" / "taebro-infra" / "bin" / "claude-p")
+    return wrapper if os.access(wrapper, os.X_OK) else None
+
+
+def _runner_exe(model: str) -> str:
+    """실행기 **자체**의 경로 — 사전 점검(`_runner_problem`)이 `--version`으로 띄워 보는 대상.
+
+    claude 는 래퍼가 아니라 네이티브 절대경로다. 래퍼로 점검하면 점검마다 빈 기록 줄이 남고,
+    래퍼가 환경 없이 PATH 의 claude 를 집으면 깨진 npm claude(task#389)를 못 잡는다.
+    """
+    if "/" in model:
+        return shutil.which("opencode") or "/opt/homebrew/bin/opencode"
+    return CLAUDE_BIN
+
+
+def _runner_env(model: str) -> dict:
+    """실행기 환경에 더할 것 — claude 는 래퍼용 꼬리표와, 래퍼가 부를 진짜 claude 의 네이티브 절대경로.
+
+    래퍼는 진짜 claude 를 환경 CLAUDE_BIN 으로 찾는다. 안 주면 PATH(plist PATH 맨 앞이 fnm npm 전역)의 claude 를 집어
+    task#389 의 `Exec format error` 로 되돌아간다. OpenCode 는 건드리지 않는다.
+    """
+    if "/" in model:
+        return {}
+    return {"CLAUDE_P_TAG": "portfolion/cowork-fire", "CLAUDE_BIN": CLAUDE_BIN}
+
+
 def _runner_argv(model: str) -> list:
     """model로 실행기를 가른다 — `/` 포함이면 OpenCode, 아니면 claude -p.
 
     claude는 PATH가 아니라 네이티브 설치의 **절대경로**로 띄운다(task#389,
     `test_runner_argv_claude_is_native_absolute_path`). plist PATH 맨 앞이 fnm npm 전역이라
     npm `claude-code`가 postinstall 없이 올라가자 shebang 없는 스크립트가 실행돼 전 회차가 죽었다.
+    공용 래퍼가 있으면 argv[0] 만 래퍼이고(진짜 절대경로는 `_runner_env` 의 CLAUDE_BIN 으로 건넨다), 없으면 지금과 같다.
     """
     if "/" in model:
         opencode = shutil.which("opencode") or "/opt/homebrew/bin/opencode"
         return [opencode, "run", "-m", model, "--auto"]
-    return [CLAUDE_BIN, "-p", "--model", model,
+    return [_claude_p() or CLAUDE_BIN, "-p", "--model", model,
             "--allowedTools", "Bash,WebSearch,WebFetch,Read,Write"]
 
 
@@ -148,7 +181,7 @@ def _spawn_proc(text, model=DEFAULT_MODEL, tickers=None):
         cwd=workdir, stdout=log, stderr=subprocess.STDOUT,
         stdin=subprocess.PIPE, start_new_session=True,
         # 부모 환경 **위에** 얹는다 — 통째로 갈아끼우면 PATH가 사라져 실행기가 안 뜬다.
-        env={**os.environ, "PORTFOLION_API_KEY": api_key},
+        env={**os.environ, **_runner_env(model), "PORTFOLION_API_KEY": api_key},
     )
     # 프롬프트 ~33KB < 파이프 버퍼 64KB → 논블로킹(claude를 기다리지 않는다).
     # ⚠️ 이 주석이 코드 경로를 가두고 있다 — 프롬프트가 커져 64KB를 넘으면 이 write가
@@ -359,7 +392,7 @@ class Handler(BaseHTTPRequestHandler):
             chunk = min(_MAX_CHUNK, max(1, int(body.get("chunk") or DEFAULT_CHUNK)))
         except Exception:
             pass
-        argv0 = _runner_argv(model)[0]
+        argv0 = _runner_exe(model)   # 점검 대상은 래퍼가 아니라 진짜 실행 파일(argv[0] 과 다를 수 있다)
         problem = _runner_problem(argv0)
         if problem:
             _log(f"실행기 사전 점검 실패 — {argv0}: {problem}")
