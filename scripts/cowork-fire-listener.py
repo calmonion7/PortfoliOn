@@ -36,6 +36,7 @@ import json
 import os
 import queue
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
@@ -67,6 +68,9 @@ _MAX_CHUNK = 50
 _PID_POLL = 5  # 이어받기 시 살아 있는 자식을 기다리며 확인하는 간격(초)
 CLAUDE_BIN = str(Path.home() / ".local" / "bin" / "claude")  # 네이티브 설치(npm 전역 아님)
 _PREFLIGHT_TIMEOUT = 15
+# 시간 초과 세션을 정리할 때 SIGTERM 뒤 기다리는 시간(초) — 래퍼(claude-p)가 TERM 을 받고 진짜 claude 가 끝나기를 기다린 뒤
+# 사용량 기록 한 줄을 남기고 끝나는 데 쓴다. 넘기면 그룹에 SIGKILL.
+_KILL_GRACE = 10
 
 
 def _log(msg: str) -> None:
@@ -267,6 +271,27 @@ def _hit_limit(workdir) -> bool:
     return any(m in head for m in _LIMIT_MARKERS)
 
 
+def _stop_group(proc, grace=_KILL_GRACE) -> None:
+    """세션을 **프로세스 그룹째** 정리한다 — SIGTERM → 유예 → 남은 것에 SIGKILL.
+
+    자식은 `start_new_session=True`라 pgid == pid 이고, argv[0] 이 공용 래퍼(claude-p)라 직접 자식은 래퍼이고 진짜
+    claude 는 그 아래다. Popen 의 kill 은 래퍼만 SIGKILL 해 진짜 claude 가 고아로 남아 계속 돌고(토큰 소모), 래퍼는 SIGKILL 을
+    못 받아 그 호출의 사용량 기록도 남기지 못한다. 그룹 TERM 이면 래퍼가 신호를 자식에 전달하고 기록을 남기고 끝난다.
+    마지막 그룹 SIGKILL 은 직접 자식이 끝난 뒤에도 남은 손자(claude 가 띄운 Bash 도구 등)를 쓸어 낸다 — 그룹이 비었으면 무시.
+    macOS 는 좀비만 남은 그룹에 보내면 ESRCH 대신 EPERM 을 돌려주므로 둘 다 삼킨다. 끝에서 래퍼를 회수해(좀비 방지)
+    돌아올 때는 정리가 끝나 있다.
+    """
+    for sig, wait in ((signal.SIGTERM, grace), (signal.SIGKILL, 5)):
+        try:
+            os.killpg(proc.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            pass
+        try:
+            proc.wait(timeout=wait)
+        except subprocess.TimeoutExpired:
+            pass
+
+
 def _run_chunks(text: str, tickers: list, model: str, chunk: int,
                 start: int = 0, wait_pid=None) -> None:
     """청크를 **순차** 실행한다 — 앞 세션이 끝나야 다음이 뜬다(동시 세션 0).
@@ -288,7 +313,7 @@ def _run_chunks(text: str, tickers: list, model: str, chunk: int,
             rc = proc.wait(timeout=_CHUNK_TIMEOUT)
         except subprocess.TimeoutExpired:
             # 무한 대기는 워커를 영구 정지시킨다 — 이 청크를 포기하고 다음으로 간다.
-            proc.kill()
+            _stop_group(proc)
             rc = None
             _log(f"청크 {i + 1}/{len(groups)} 타임아웃({_CHUNK_TIMEOUT}s) — 강제 종료")
         if _hit_limit(workdir):
