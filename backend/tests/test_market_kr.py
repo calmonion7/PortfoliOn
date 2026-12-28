@@ -1,6 +1,7 @@
 """get_quote_kr 키움 우선 + Naver 폴백 동작 (S3)."""
 from unittest.mock import patch, MagicMock
 import pandas as pd
+import pytest
 
 
 def _patch_yf():
@@ -350,3 +351,11 @@ def test_get_quote_kr_default_fetches_krx_ref():
     assert kb.call_count == 2
     regulars = [c.kwargs.get("regular") for c in kb.call_args_list]
     assert regulars == [True, False]   # krx_ref(regular=True) 먼저, 그 다음 NXT 소스
+
+
+@pytest.mark.parametrize("stock_name", ["", None])
+def test_naver_name_is_ticker_when_provider_has_none(stock_name):
+    from services.market import kr
+    basic = {"closePrice": "1,000", "marketValue": "100000", "stockName": stock_name}
+    with patch("services.market.kr._naver_get", return_value=basic):
+        assert kr._kr_basic_naver("ZZCHECK")[4] == "ZZCHECK"

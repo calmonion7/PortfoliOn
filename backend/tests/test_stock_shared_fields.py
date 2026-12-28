@@ -33,10 +33,11 @@ def _body(**over):
             "moat": FREE_TEXT, "growth_plan": FREE_TEXT, "market": "US", "exchange": "", **over}
 
 
-def _request(method, path, body, *, tracked=False, quote=None, stored=None):
+def _request(method, path, body, *, tracked=False, quote=None, stored=None, snapshot=False):
     """바깥(시세·DB·리포트 생성)만 막고 실제 라우터를 태운다. resolve_name은 진짜를 쓴다.
 
-    stored를 주면 공용 자료에 이미 있던 종목이다 — 저장(save_stocks) 뒤의 목록에 그 행이 보인다."""
+    stored를 주면 공용 자료에 이미 있던 종목이다 — 저장(save_stocks) 뒤의 목록에 그 행이 보인다.
+    snapshot=True면 그날 리포트가 이미 있다."""
     mod = f"routers.{path}"
     holdings = [{"ticker": "ZZCHECK", "quantity": 1, "avg_cost": 1.0}] if tracked and path == "portfolio" else []
     watch = ["ZZCHECK"] if tracked and path == "watchlist" else []
@@ -51,7 +52,7 @@ def _request(method, path, body, *, tracked=False, quote=None, stored=None):
         p(f"{mod}.storage.expected_report_date", return_value="2026-01-02")
         p(f"{mod}.storage.save_watchlist_tickers")
         p(f"{mod}.cache_svc.invalidate_portfolio_caches")
-        p(f"{mod}.db_query", return_value=[])
+        p(f"{mod}.db_query", return_value=[{"?column?": 1}] if snapshot else [])
         m.save_stocks = p(f"{mod}.storage.save_stocks",
                           side_effect=lambda *_: rows.extend([stored] if stored else []))
         m.save_holdings = p(f"{mod}.storage.save_holdings")
@@ -95,6 +96,24 @@ def test_add_falls_back_to_ticker_when_official_name_missing(path):
     m = _request("post", path, _body(), quote={"name": None})
     assert m.resp.status_code == 201
     assert m.save_stocks.call_args[0][1][0]["name"] == "ZZCHECK"
+
+
+@both
+@pytest.mark.parametrize("security_type,generator", [("EQUITY", "generate"), ("ETF", "generate_etf")])
+@pytest.mark.parametrize("found", [None, "", "ZZCHECK"])
+def test_add_keeps_stored_name_when_lookup_finds_none(path, found, security_type, generator):
+    m = _request("post", path, _body(security_type=security_type), quote={"name": found}, stored=dict(STORED))
+    assert m.resp.status_code == 201
+    assert getattr(m, generator).call_args[0][0]["name"] == OFFICIAL
+    assert m.resp.json()["name"] == OFFICIAL
+
+
+@both
+def test_add_returns_stored_name_when_report_exists(path):
+    m = _request("post", path, _body(), quote={"name": None}, stored=dict(STORED), snapshot=True)
+    assert m.resp.status_code == 201
+    m.generate.assert_not_called()
+    assert (m.resp.json()["name"], m.resp.json()["report_queued"]) == (OFFICIAL, False)
 
 
 @both

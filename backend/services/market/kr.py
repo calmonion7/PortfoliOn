@@ -71,7 +71,7 @@ def _kr_basic_naver(ticker: str) -> tuple:
     change = _n(d.get("compareToPreviousClosePrice"))
     ratio = _n(d.get("fluctuationsRatio"))
     mc = _n(d.get("marketValue")) or _fnguide_market_cap(ticker)
-    name = d.get("stockName", ticker)
+    name = d.get("stockName") or ticker
     if ratio is not None and change is not None and ratio > 0 and change < 0:
         ratio = -ratio
     prev_close = (price - change) if (price is not None and change is not None) else None

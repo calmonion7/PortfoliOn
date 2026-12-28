@@ -87,7 +87,7 @@ def add_watchlist_stock(stock: WatchlistStock, background_tasks: BackgroundTasks
     if stock.ticker.upper() in all_tickers:
         raise errors.already_exists(stock.ticker)
 
-    # 공용 이름이라 요청의 name은 쓰지 않고 시세 제공처 이름만 쓴다(없으면 티커)
+    # 공용 이름이라 요청의 name은 쓰지 않고 시세 제공처 이름만 쓴다(없으면 저장된 이름, 그것도 없으면 티커)
     name = market_svc.resolve_name(stock.ticker, stock.market, stock.exchange, "", quote=quote)
 
     stocks = storage.get_stocks(user_id)
@@ -103,14 +103,17 @@ def add_watchlist_stock(stock: WatchlistStock, background_tasks: BackgroundTasks
     storage.save_watchlist_tickers(user_id, watchlist)
     cache_svc.invalidate_portfolio_caches(user_id)
 
+    # 스냅샷은 모두가 함께 본다 — 요청이 아니라 저장된 공용 행(분석·경쟁사)으로 만든다
+    stored = find_ticker(storage.get_stocks(user_id), stock.ticker) or {"competitors": stock.competitors}
+    if name == stock.ticker:  # 이번 조회가 이름을 못 찾았다
+        name = stored.get("name") or name
+
     target_date = storage.expected_report_date(stock.market)
     existing = db_query(
         "SELECT 1 FROM snapshots WHERE ticker = %s AND date = %s LIMIT 1",
         (stock.ticker.upper(), target_date),
     )
     if not existing:
-        # 스냅샷은 모두가 함께 본다 — 요청이 아니라 저장된 공용 행(분석·경쟁사)으로 만든다
-        stored = find_ticker(storage.get_stocks(user_id), stock.ticker) or {"competitors": stock.competitors}
         stock_dict = {
             **stored,
             "ticker": stock.ticker.upper(),
