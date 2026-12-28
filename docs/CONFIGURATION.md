@@ -13,11 +13,11 @@ Configuration reference for PortfoliOn. Covers environment variables, `.env` fil
 | `KITA_API_KEY` | Optional | — | Korea Customs Service (관세청) API key for `apis.data.go.kr`. Used to fetch Korea export data with semiconductor breakdown. If absent, `GET /api/market/kr-exports` falls back to UN Comtrade public API (no key required). |
 | `TELEGRAM_BOT_TOKEN` | Optional | — | Telegram bot token. If set together with `TELEGRAM_CHAT_ID`, the daily digest is sent as a Telegram message at 08:00 KST. If either variable is missing, the Telegram send step is silently skipped. |
 | `TELEGRAM_CHAT_ID` | Optional | — | Telegram chat ID to receive digest notifications. Must be set alongside `TELEGRAM_BOT_TOKEN`. |
-| `SMTP_HOST` | Required for email sign-up | — | SMTP server used to send the sign-up confirmation email. If any of the five mail variables is missing, `POST /api/auth/register` returns 503. |
-| `SMTP_PORT` | Required for email sign-up | — | SMTP port. The connection is upgraded with STARTTLS. |
-| `SMTP_USER` | Required for email sign-up | — | SMTP login user. |
-| `SMTP_PASSWORD` | Required for email sign-up | — | SMTP login password. |
-| `MAIL_FROM` | Required for email sign-up | — | Sender address of the confirmation email. |
+| `SMTP_HOST` | Optional | — | SMTP server used to send the sign-up confirmation email. If any of the five mail variables is missing, `POST /api/auth/register` returns 503. The sign-up screen offers only Google and GitHub and does not use this mail. |
+| `SMTP_PORT` | Optional | — | SMTP port. The connection is upgraded with STARTTLS. |
+| `SMTP_USER` | Optional | — | SMTP login user. |
+| `SMTP_PASSWORD` | Optional | — | SMTP login password. |
+| `MAIL_FROM` | Optional | — | Sender address of the confirmation email. |
 
 > **Note on `ANTHROPIC_API_KEY`:** The project context documents this as required for AI report generation, but the current `backend/services/report_generator.py` does not reference `ANTHROPIC_API_KEY` directly — report generation uses yfinance, Naver API, and Finviz scraping only. If a Claude AI integration is added in future, this key will be required. <!-- VERIFY: whether ANTHROPIC_API_KEY is consumed by any part of the current codebase -->
 

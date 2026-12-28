@@ -706,7 +706,7 @@ finally:
 
 ### 5.9 가입이 열려 있고 비밀번호 정책이 없다 — **잠재 위험**
 
-`routers/auth.py::RegisterRequest`는 `email: str` / `password: str` — **`EmailStr`이 아니고 `min_length`도 `Field` 제약도 없다**. 이메일 검증·초대 게이트·레이트리밋 없음. 빈 문자열 비밀번호가 통과한다. 신규 계정은 즉시 `apply_default_permissions`를 받는다. §5.6(로그인 레이트리밋 부재)과 결합하면 약한 비밀번호가 직접 브루트포스 가능하고, §5.7의 두 전역 표면이 계정 하나당 지렛대가 된다.
+새 가입은 화면에서 구글·깃허브로만 받고(ADR `261229-001000`) 초대 게이트는 없다. 신규 계정은 즉시 `apply_default_permissions`를 받는다. `register`(이메일만 받아 확인 링크를 보낸다)와 `register/confirm`은 화면에서 이어지지 않아도 서버에 남아 있고, `RegisterConfirmRequest.password`에는 길이 제약이 없다. 요청 한도는 §5.6.
 
 ### 5.10 토큰 수명·저장 — **설계상 트레이드오프 + 잔여**
 

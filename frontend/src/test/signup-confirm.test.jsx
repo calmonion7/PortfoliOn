@@ -1,4 +1,4 @@
-// 이메일 가입 화면 — 가입 요청은 이메일만 보내고, 메일의 링크(/#signup=<토큰>)를 연 화면에서 비밀번호를 정한다.
+// 가입 화면 — 새 가입은 구글·깃허브로만 받는다. 확인 메일의 링크(/#signup=<토큰>)를 열면 비밀번호를 정한다.
 import { StrictMode } from 'react'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -45,7 +45,7 @@ afterEach(() => {
   sessionStorage.clear()
 })
 
-describe.each([['폰', true], ['PC', false]])('이메일 가입 — %s', (_, mobile) => {
+describe.each([['폰', true], ['PC', false]])('가입 — %s', (_, mobile) => {
   beforeEach(() => { view.mobile = mobile })
 
   describe('회원가입', () => {
@@ -55,34 +55,27 @@ describe.each([['폰', true], ['PC', false]])('이메일 가입 — %s', (_, mob
       fireEvent.click(screen.getByRole('button', { name: '회원가입' }))
     })
 
-    it('비밀번호 칸이 없고 요청에 이메일만 싣는다', async () => {
-      const fetchSpy = respond(202, { message: 'ok' })
-      expect(field('password')).toBeNull()
-      expect(screen.getByRole('button', { name: '확인 메일 받기' })).toBeInTheDocument()
-
-      type('email', 'x@y.zz')
-      submit()
-
-      expect(await screen.findByText(/확인 메일을 보냈어요/)).toBeInTheDocument()
-      const { url, body } = sent(fetchSpy)
-      expect(url).toBe('/api/auth/register')
-      expect(body).toEqual({ email: 'x@y.zz' })
-      expect(localStorage.getItem('access_token')).toBeNull()
-      expect(replaceSpy).not.toHaveBeenCalled()
-      // 아직 비밀번호가 없으므로 로그인 칸으로 넘기지 않는다
-      expect(field('password')).toBeNull()
+    it('입력 칸 없이 구글·깃허브 단추만 있다', () => {
+      expect(document.querySelector('form')).toBeNull()
+      expect(document.querySelector('input')).toBeNull()
+      expect(screen.getAllByRole('button').map(b => b.textContent))
+        .toEqual(['Google로 계속', 'GitHub로 계속', '로그인'])
+      expect(screen.queryByText('또는')).toBeNull()
+      expect(screen.getByText(/Google이나 GitHub 계정으로/)).toBeInTheDocument()
+      expect(screen.queryByText(/메일/)).toBeNull()
     })
 
-    it('다시 보내다 실패하면 앞의 성공 글은 지우고 서버 안내를 보인다', async () => {
-      respond(202, { message: 'ok' })
-      type('email', 'x@y.zz')
-      submit()
-      await screen.findByText(/확인 메일을 보냈어요/)
+    it.each([['Google로 계속', 'google'], ['GitHub로 계속', 'github']])('%s를 누르면 그 로그인으로 떠난다', (name, provider) => {
+      fireEvent.click(screen.getByRole('button', { name }))
+      expect(window.location.href).toBe(`/api/auth/oauth/${provider}`)
+    })
 
-      respond(503, { detail: '지금은 확인 메일을 보낼 수 없어요.' })
-      submit()
-      expect(await screen.findByText('지금은 확인 메일을 보낼 수 없어요.')).toBeInTheDocument()
-      expect(screen.queryByText(/확인 메일을 보냈어요/)).toBeNull()
+    it('로그인으로 돌아가면 이메일과 비밀번호 칸이 그대로 있다', () => {
+      fireEvent.click(screen.getByRole('button', { name: '로그인' }))
+      expect(field('email')).not.toBeNull()
+      expect(field('password')).not.toBeNull()
+      expect(screen.getByRole('button', { name: 'Google로 계속' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'GitHub로 계속' })).toBeInTheDocument()
     })
   })
 

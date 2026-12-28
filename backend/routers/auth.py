@@ -150,7 +150,7 @@ def register_confirm(req: RegisterConfirmRequest, request: Request):
     email = auth_service.read_signup_token(req.token)
     user = auth_service.confirm_signup(email, req.password) if email else None
     if not user:
-        raise HTTPException(400, "링크가 만료됐거나 이미 사용됐어요. 로그인하거나 회원가입에서 확인 메일을 다시 받아 주세요.")
+        raise HTTPException(400, "링크가 만료됐거나 이미 사용됐어요. 로그인 화면에서 다시 들어와 주세요.")
     auth_service.apply_default_permissions(str(user["id"]))
     return auth_service.issue_tokens(str(user["id"]))
 
@@ -164,7 +164,7 @@ def login(req: LoginRequest, request: Request):
     if not auth_service.verify_password(req.password, user["password_hash"]):
         raise HTTPException(401, "Invalid credentials")
     if auth_service.needs_email_verification(user):
-        raise HTTPException(403, "이메일 확인이 필요해요. 회원가입에서 확인 메일을 받아 주세요.")
+        raise HTTPException(403, "이메일 확인이 필요해요. 이메일이 같은 Google이나 GitHub 계정으로 로그인해 주세요.")
     return auth_service.issue_tokens(str(user["id"]))
 
 

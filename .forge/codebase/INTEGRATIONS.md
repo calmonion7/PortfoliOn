@@ -150,9 +150,9 @@ list 60s · dashboard 300s · correlation 300s · sector 300s · macro 300s · q
 
 `backend/routers/auth.py` + `backend/services/auth_service.py`.
 
-- `POST /api/auth/register` → email만 받는다. 형식이 틀리거나 이미 가입된 이메일(확인된 계정·소셜 전용 계정)이면 400. 아니면 `services/mailer.py`(표준 라이브러리 `smtplib`, STARTTLS, 타임아웃 10초, `SMTP_HOST`·`SMTP_PORT`·`SMTP_USER`·`SMTP_PASSWORD`·`MAIL_FROM`을 호출 시점에 읽음)로 확인 링크 `{FRONTEND_URL}/#signup=<토큰>`을 보내고 202, 발송 실패·미설정이면 503. `users`에는 쓰지 않는다. 토큰은 `JWT_SECRET`으로 서명한 30분짜리 JWT(`purpose`·`email`, `sub` 없음). **레이트리밋**: §2.6.
+- `POST /api/auth/register` → **가입 화면은 부르지 않는다**(새 가입은 §2.2·2.3의 소셜로만 받는다, ADR `261229-001000`). email만 받는다. 형식이 틀리거나 이미 가입된 이메일(확인된 계정·소셜 전용 계정)이면 400. 아니면 `services/mailer.py`(표준 라이브러리 `smtplib`, STARTTLS, 타임아웃 10초, `SMTP_HOST`·`SMTP_PORT`·`SMTP_USER`·`SMTP_PASSWORD`·`MAIL_FROM`을 호출 시점에 읽음)로 확인 링크 `{FRONTEND_URL}/#signup=<토큰>`을 보내고 202, 발송 실패·미설정이면 503. `users`에는 쓰지 않는다. 토큰은 `JWT_SECRET`으로 서명한 30분짜리 JWT(`purpose`·`email`, `sub` 없음). **레이트리밋**: §2.6.
 - `POST /api/auth/register/confirm` → 토큰과 비밀번호를 받아 `confirm_signup`이 upsert 한 문장으로 계정을 만들거나 이메일 확인 전인 비밀번호 계정을 되찾고(id 유지), 같은 트랜잭션에서 그 사용자의 refresh token을 지운다. 이어 `apply_default_permissions` → `issue_tokens`. 토큰이 무효거나 대상 계정이 아니면 400.
-- `POST /api/auth/login` → `verify_password` 후, 이메일 확인 전(`needs_email_verification`: 비밀번호가 있고 `email_verified_at`이 NULL)이면 403, 아니면 `issue_tokens`. **레이트리밋**: 같은 IP `10회/5분` 초과 시 429(§2.6).
+- `POST /api/auth/login` → `verify_password` 후, 이메일 확인 전(`needs_email_verification`: 비밀번호가 있고 `email_verified_at`이 NULL)이면 403(이메일이 같은 소셜 계정으로 로그인하라는 안내), 아니면 `issue_tokens`. **레이트리밋**: 같은 IP `10회/5분` 초과 시 429(§2.6).
 - `POST /api/auth/refresh` → `consume_refresh_token`(1회용) → 재발급. **원자화(task#336)** — `SELECT` 후 별도 `DELETE`(TOCTOU)면 동시 로그아웃/중복 refresh가 그 틈에 같은 행을 지워도 SELECT 스냅샷만 보고 성공을 반환해 폐기된 세션이 새 토큰을 받을 수 있었다(적대 검토 HIGH). 지금은 `DELETE FROM refresh_tokens rt USING users u … RETURNING` 단일문으로 검증과 폐기를 한 번에 한다. 이메일 확인 전인 계정이면 None(401).
 - `POST /api/auth/logout` → `revoke_refresh_token`.
 - `GET /api/auth/me` → `{user_id, email, role, menu_permissions}`. **admin이면 `ALL_MENUS`를 통째로** 반환하고, 일반 사용자는 `user_menu_permissions`에서 `enabled = true`인 행만.

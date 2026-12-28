@@ -259,7 +259,7 @@ def test_confirm_changes_nothing_for_accounts_it_does_not_apply_to(fake_db, chea
     db = fake_db(saved=None)
     r = _client().post(_CONFIRM, json={"token": _signup_token(), "password": "secret"})
     assert r.status_code == 400
-    assert "확인 메일" in r.json()["detail"]
+    assert "로그인 화면" in r.json()["detail"]
     assert len(db.writes()) == 1  # 조건에 걸린 INSERT 하나뿐 — 토큰을 지우지도 새로 내지도 않는다
 
 
@@ -288,7 +288,7 @@ def _tampered():
 def test_confirm_rejects_bad_token_before_hashing(cheap_hash, make_token):
     r = _client().post(_CONFIRM, json={"token": make_token(), "password": "secret"})
     assert r.status_code == 400
-    assert "확인 메일" in r.json()["detail"]
+    assert "로그인 화면" in r.json()["detail"]
     cheap_hash.assert_not_called()
 
 

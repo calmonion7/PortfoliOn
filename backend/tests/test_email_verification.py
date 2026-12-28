@@ -43,7 +43,8 @@ def _login(email_verified_at, password_ok=True):
 def test_login_requires_verified_email():
     r, issue = _login(email_verified_at=None)
     assert r.status_code == 403
-    assert "확인 메일" in r.json()["detail"]  # 무엇을 해야 하는지 화면에 그대로 보인다
+    # 무엇을 해야 하는지 화면에 그대로 보인다 — 가입 화면은 확인 메일을 보내지 않으므로 소셜로 안내한다
+    assert "Google이나 GitHub" in r.json()["detail"]
     issue.assert_not_called()
 
 
