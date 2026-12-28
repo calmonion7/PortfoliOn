@@ -9,7 +9,8 @@ CREATE TABLE users (
     oauth_provider TEXT,
     oauth_sub     TEXT,
     role          TEXT NOT NULL DEFAULT 'user',
-    created_at    TIMESTAMPTZ DEFAULT NOW()
+    created_at    TIMESTAMPTZ DEFAULT NOW(),
+    email_verified_at TIMESTAMPTZ  -- 이메일 확인 시각(NULL = 아직 확인 안 됨)
 );
 
 CREATE TABLE refresh_tokens (

@@ -333,6 +333,12 @@ def _migrate():
         execute("ALTER TABLE job_runs ADD COLUMN IF NOT EXISTS payload JSONB")
     except Exception as e:
         logger.warning(f"[Migrate] job_runs payload 컬럼 추가 실패: {e}")
+    try:
+        # 이메일 확인 시각 — auth_schema.sql과 쌍(ADR-0006). 기존 행은 NULL로 둔다(백필하지 않는다).
+        from services.db import execute
+        execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ")
+    except Exception as e:
+        logger.warning(f"[Migrate] users.email_verified_at 추가 실패: {e}")
 
 
 def _scheduler_enabled() -> bool:
