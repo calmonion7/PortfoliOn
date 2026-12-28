@@ -193,7 +193,7 @@ refresh_token을 반드시 이 값으로 덮어써야 한다. 옛 값을 계속 
 
 ### `GET /api/auth/oauth/google`
 
-Google OAuth 로그인 시작. Google 로그인 페이지로 리다이렉트.
+Google OAuth 로그인 시작. Google 로그인 페이지로 리다이렉트하며, 같은 `state` 값을 쿠키 `oauth_state`에도 심는다(`HttpOnly`, `SameSite=Lax`, `Path=/api/auth/oauth`, `Max-Age=600`, `FRONTEND_URL`이 `https://`면 `Secure`). 콜백과 토큰 교환은 이 쿠키를 가진 같은 브라우저에서 해야 한다.
 
 ---
 
@@ -201,7 +201,7 @@ Google OAuth 로그인 시작. Google 로그인 페이지로 리다이렉트.
 
 Google OAuth 콜백. 처리 후 `?oauth=<code>` 쿼리 파라미터와 함께 프론트엔드로 리다이렉트(토큰은 실리지 않는다 — 프론트가 그 code를 `GET /api/auth/oauth/token`으로 교환한다, 아래 참조).
 
-**실패 경로** — 프론트엔드로 `?error=<사유>` 리다이렉트하며 500을 내지 않는다. 사용자가 인가 화면에서 **취소**하면 `?error=oauth_denied`, 토큰교환이 `id_token`을 주지 못하거나 그 값이 JWT 형태가 아니면 `?error=oauth_failed`. 아직 이 구글 계정과 이어진 회원이 없는데 `id_token`의 `email_verified`가 참이 아니면 잇거나 만들지 않고 `?error=oauth_failed`. `state` 서명 검증 실패만 `400`을 던진다.
+**실패 경로** — 프론트엔드로 `?error=<사유>` 리다이렉트하며 500을 내지 않는다. 사용자가 인가 화면에서 **취소**하면 `?error=oauth_denied`, 토큰교환이 `id_token`을 주지 못하거나 그 값이 JWT 형태가 아니면 `?error=oauth_failed`. 아직 이 구글 계정과 이어진 회원이 없는데 `id_token`의 `email_verified`가 참이 아니면 잇거나 만들지 않고 `?error=oauth_failed`. `state`의 서명이 틀리거나 쿠키 `oauth_state`가 없거나 `state`와 다르면 `?error=oauth_failed`(쿠키는 지우지 않는다).
 
 **계정 연결** — 이미 이어진 회원은 그대로 로그인한다. 아니면 같은 이메일의 계정에 잇고, 없으면 만든다. 그 계정이 이메일 확인 전인 비밀번호 계정이면(이미 이어진 경우 포함) 비밀번호와 기존 refresh token을 지우고 확인된 계정으로 바꾼다. 확인된 계정의 비밀번호와 refresh token은 남는다.
 
@@ -209,7 +209,7 @@ Google OAuth 콜백. 처리 후 `?oauth=<code>` 쿼리 파라미터와 함께 �
 
 ### `GET /api/auth/oauth/github`
 
-GitHub OAuth 로그인 시작. GitHub 로그인 페이지로 리다이렉트.
+GitHub OAuth 로그인 시작. GitHub 로그인 페이지로 리다이렉트하며, 같은 `state` 값을 쿠키 `oauth_state`에도 심는다(`HttpOnly`, `SameSite=Lax`, `Path=/api/auth/oauth`, `Max-Age=600`, `FRONTEND_URL`이 `https://`면 `Secure`). 콜백과 토큰 교환은 이 쿠키를 가진 같은 브라우저에서 해야 한다.
 
 ---
 
@@ -217,7 +217,7 @@ GitHub OAuth 로그인 시작. GitHub 로그인 페이지로 리다이렉트.
 
 GitHub OAuth 콜백. 처리 후 `?oauth=<code>` 쿼리 파라미터와 함께 프론트엔드로 리다이렉트(토큰은 실리지 않는다 — 프론트가 그 code를 `GET /api/auth/oauth/token`으로 교환한다, 아래 참조).
 
-**실패 경로** — 구글 콜백과 같은 파라미터로 프론트엔드에 되돌리며 500을 내지 않는다. 인가 화면 **취소**는 `?error=oauth_denied`(이 판정이 `state` 검증보다 **먼저**다 — 취소 콜백엔 `code`가 없다). 토큰교환이 `access_token`을 주지 못한 경우 · 프로필 조회 응답이 성공 본문 형태가 아닌 경우 · 이메일이 하나도 없는 경우 · 아직 이 GitHub 계정과 이어진 회원이 없는데 `/user/emails`에 primary이면서 verified인 주소가 없는 경우는 모두 `?error=oauth_failed`. `state` 서명 검증 실패만 `400`을 던진다.
+**실패 경로** — 구글 콜백과 같은 파라미터로 프론트엔드에 되돌리며 500을 내지 않는다. 인가 화면 **취소**는 `?error=oauth_denied`(이 판정이 `state` 검증보다 **먼저**다 — 취소 콜백엔 `code`가 없다). 토큰교환이 `access_token`을 주지 못한 경우 · 프로필 조회 응답이 성공 본문 형태가 아닌 경우 · 이메일이 하나도 없는 경우 · 아직 이 GitHub 계정과 이어진 회원이 없는데 `/user/emails`에 primary이면서 verified인 주소가 없는 경우는 모두 `?error=oauth_failed`. `state`의 서명이 틀리거나 쿠키 `oauth_state`가 없거나 `state`와 다르면 `?error=oauth_failed`(쿠키는 지우지 않는다).
 
 **계정 연결** — 구글 콜백과 같다.
 
@@ -226,7 +226,7 @@ GitHub OAuth 콜백. 처리 후 `?oauth=<code>` 쿼리 파라미터와 함께 �
 
 OAuth 로그인 콜백 후 프론트가 전달받은 일회성 `code`를 실제 토큰으로 교환한다. 콜백이 토큰을 임시 저장하고 `?oauth=<code>`로 리다이렉트하면, 프론트가 이 엔드포인트로 code를 보내 access/refresh 토큰을 받아간다(code는 1회 소비).
 
-**Auth:** 불필요
+**Auth:** 불필요. 로그인을 시작할 때 받은 쿠키 `oauth_state`가 필요하다. 성공하면 쿠키를 지우고, 실패하면 그대로 둔다.
 
 **Request** — query parameters
 
@@ -243,7 +243,7 @@ OAuth 로그인 콜백 후 프론트가 전달받은 일회성 `code`를 실제 
 }
 ```
 
-**Error `400`** — Invalid or expired OAuth code
+**Error `400`** — Invalid or expired OAuth code (쿠키가 없거나 다른 경우 포함)
 
 ---
 

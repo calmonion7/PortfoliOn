@@ -12,10 +12,10 @@ def teardown_function():
 
 def test_expired_entries_evicted_on_store():
     # Plant a stale entry (expired 1s ago)
-    auth_mod._oauth_codes["stale-code"] = ({"access_token": "old"}, time.time() - 1)
+    auth_mod._oauth_codes["stale-code"] = ({"access_token": "old"}, "old-state", time.time() - 1)
 
     # Trigger a new store — sweep should evict the stale entry
-    new_code = auth_mod._store_oauth_tokens({"access_token": "new"})
+    new_code = auth_mod._store_oauth_tokens({"access_token": "new"}, "new-state")
 
     assert "stale-code" not in auth_mod._oauth_codes
     assert new_code in auth_mod._oauth_codes
@@ -23,9 +23,9 @@ def test_expired_entries_evicted_on_store():
 
 def test_unexpired_entries_survive_sweep():
     # Plant a live entry (expires in 60s)
-    auth_mod._oauth_codes["live-code"] = ({"access_token": "live"}, time.time() + 60)
+    auth_mod._oauth_codes["live-code"] = ({"access_token": "live"}, "live-state", time.time() + 60)
 
-    new_code = auth_mod._store_oauth_tokens({"access_token": "new"})
+    new_code = auth_mod._store_oauth_tokens({"access_token": "new"}, "new-state")
 
     assert "live-code" in auth_mod._oauth_codes
     assert new_code in auth_mod._oauth_codes
