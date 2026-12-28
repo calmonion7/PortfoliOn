@@ -663,7 +663,9 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
 
 **Path Parameter:** `ticker` — 종목 코드
 
-**Request Body** — `POST /api/portfolio`와 동일한 스키마. 수량·평단·목표가·손절가는 내 것만 바뀐다. 이름과 경쟁사는 아래와 같다.
+**Request Body** — `POST /api/portfolio`와 같은 스키마이고 `name`만 선택이다. 수량·평단·목표가·손절가는 내 것만 바뀐다. 이름과 경쟁사는 아래와 같다.
+
+`name`은 고칠 때만 보낸다. 없으면(`null` 포함) 이름을 바꾸지 않는다. 관리자의 내 개인 이름은 이때도 비워진다.
 
 | 필드 | 관리자 | 보통 사용자 |
 |------|--------|-------------|
@@ -1027,7 +1029,7 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
 
 **Path Parameter:** `ticker` — 종목 코드
 
-**Request Body** — `POST /api/watchlist`와 동일한 스키마. `name`·`competitors`·`market`·`exchange`·`security_type`의 처리는 `PUT /api/portfolio/{ticker}`의 표와 같다.
+**Request Body** — `POST /api/watchlist`와 같은 스키마이고 `name`만 선택이다(고칠 때만 보낸다). `name`·`competitors`·`market`·`exchange`·`security_type`의 처리는 `PUT /api/portfolio/{ticker}`의 표와 같다.
 
 **Response `200`** — `ticker`·`name`·`competitors`·`market`·`exchange`. `name`은 저장 뒤 내게 보이는 이름, 나머지는 저장돼 있는 값
 

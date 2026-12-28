@@ -57,6 +57,10 @@ class Stock(BaseModel):
         return v
 
 
+class StockUpdate(Stock):
+    name: Optional[str] = None  # 없으면 이름을 고치지 않은 것이다
+
+
 @router.get("")
 def get_portfolio(user_id: str = Depends(get_current_user)):
     return sanitize(storage.get_full_portfolio(user_id))
@@ -279,7 +283,7 @@ def add_stock(stock: Stock, background_tasks: BackgroundTasks, user_id: str = De
 
 
 @router.put("/{ticker}")
-def update_stock(ticker: str, stock: Stock, user_id: str = Depends(get_current_user)):
+def update_stock(ticker: str, stock: StockUpdate, user_id: str = Depends(get_current_user)):
     holdings = storage.get_holdings(user_id)
     h_idx = find_ticker_index(holdings, ticker)
     if h_idx is None:
@@ -298,9 +302,9 @@ def update_stock(ticker: str, stock: Stock, user_id: str = Depends(get_current_u
 
     if is_admin(user_id):
         # 편집 가능 필드(name, competitors)만 갱신 — 구조화 분석(moat/growth_plan 등)은 보존
-        storage.update_ticker_meta(ticker, stock.name, stock.competitors)
+        storage.update_ticker_meta(ticker, stock.name or "", stock.competitors)
         storage.set_custom_name(user_id, ticker, "")
-    else:
+    elif stock.name is not None:
         # 보통 사용자는 내 이름만 바꾼다 — 공용 정보(competitors·market·exchange)는 저장된 값 그대로
         storage.set_custom_name(user_id, ticker, stock.name)
 

@@ -131,6 +131,49 @@ def test_update_stock_by_user_saves_own_values_and_keeps_shared_info():
     mock_invalidate.assert_called_once_with("test-user-id")
 
 
+@pytest.mark.parametrize("admin", [False, True])
+def test_update_stock_without_name_keeps_names(admin):
+    """이름을 보내지 않은 수정은 이름을 그대로 두고, 수량·평단과 (관리자의) 경쟁사만 바꾼다."""
+    mine = [{"ticker": "NFLX", "name": "내 이름", "competitors": ["DIS"], "market": "US", "exchange": ""}]
+    with patch("routers.portfolio.storage.get_holdings", return_value=[dict(SAMPLE_HOLDINGS[0])]), \
+         patch("routers.portfolio.is_admin", return_value=admin), \
+         patch("routers.portfolio.storage.get_stocks", return_value=mine), \
+         patch("routers.portfolio.storage.save_holdings") as mock_save_holdings, \
+         patch("routers.portfolio.storage.update_ticker_meta") as mock_update_meta, \
+         patch("routers.portfolio.storage.set_custom_name") as mock_custom_name, \
+         patch("routers.portfolio.cache_svc.invalidate_portfolio_caches"):
+        resp = client.put("/api/portfolio/NFLX", json={
+            "ticker": "NFLX", "quantity": 20, "avg_cost": 90.0, "competitors": ["DIS", "WBD"]
+        })
+    assert resp.status_code == 200
+    saved = mock_save_holdings.call_args[0][1][0]
+    assert (saved["quantity"], saved["avg_cost"]) == (20, 90.0)
+    if admin:
+        mock_update_meta.assert_called_once_with("NFLX", "", ["DIS", "WBD"])
+        mock_custom_name.assert_called_once_with("test-user-id", "NFLX", "")
+    else:
+        mock_update_meta.assert_not_called()
+        mock_custom_name.assert_not_called()
+
+
+def test_update_stock_by_user_with_empty_name_clears_own_name():
+    """이름을 비워 보내면 내 이름을 지운다 — 보내지 않은 것과 다르다."""
+    with patch("routers.portfolio.storage.get_holdings", return_value=[dict(SAMPLE_HOLDINGS[0])]), \
+         patch("routers.portfolio.is_admin", return_value=False), \
+         patch("routers.portfolio.storage.get_stocks", return_value=SAMPLE_STOCKS), \
+         patch("routers.portfolio.storage.save_holdings"), \
+         patch("routers.portfolio.storage.set_custom_name") as mock_custom_name, \
+         patch("routers.portfolio.cache_svc.invalidate_portfolio_caches"):
+        resp = client.put("/api/portfolio/NFLX", json={"ticker": "NFLX", "name": "", "quantity": 20, "avg_cost": 90.0})
+    assert resp.status_code == 200
+    mock_custom_name.assert_called_once_with("test-user-id", "NFLX", "")
+
+
+def test_add_stock_requires_name():
+    resp = client.post("/api/portfolio", json={"ticker": "NVDA", "quantity": 5, "avg_cost": 200.0})
+    assert resp.status_code == 422
+
+
 def test_update_stock_not_in_holdings_returns_404():
     with patch("routers.portfolio.storage.get_holdings", return_value=[]), \
          patch("routers.portfolio.storage.save_holdings") as mock_save_holdings, \

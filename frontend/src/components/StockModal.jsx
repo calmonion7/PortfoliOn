@@ -22,10 +22,13 @@ export default function StockModal({ stock, onSave, onClose, mode = 'holding', p
   const [saveError, setSaveError] = useState('')
   const isEdit = !!stock
   const mouseDownOnOverlay = useRef(false)
+  const filledName = useRef('') // 수정 창을 열 때 채운 이름. 저장할 때 같으면 고치지 않은 것이다
 
   useEffect(() => {
     if (stock) {
-      setForm({ ...empty, ...stock, competitors: stock.competitors?.join(', ') || '', market: stock.market || 'US', exchange: stock.exchange || '', target_price: stock.target_price ?? '', stop_price: stock.stop_price ?? '' })
+      // 관리자가 고치는 것은 공용 이름, 보통 사용자가 고치는 것은 내 이름이다
+      filledName.current = (isAdmin && stock.shared_name) || stock.name || ''
+      setForm({ ...empty, ...stock, name: filledName.current, competitors: stock.competitors?.join(', ') || '', market: stock.market || 'US', exchange: stock.exchange || '', target_price: stock.target_price ?? '', stop_price: stock.stop_price ?? '' })
     } else if (prefill) {
       // 전역 검색에서 미추적 종목을 add 모드로 프리필 (edit 모드 유발 없이 식별 필드만 시드)
       setForm({ ...empty, ticker: prefill.ticker || '', name: prefill.name || '', market: prefill.market || 'US', exchange: prefill.exchange || '', security_type: prefill.security_type || 'EQUITY' })
@@ -62,9 +65,10 @@ export default function StockModal({ stock, onSave, onClose, mode = 'holding', p
     const competitors = isAdmin
       ? form.competitors.split(',').map(s => s.trim().toUpperCase()).filter(Boolean)
       : (isEdit && Array.isArray(stock.competitors) ? stock.competitors : [])
+    const name = form.name.trim()
     const base = {
       ticker,
-      name: form.name.trim(),
+      ...(isEdit && name === filledName.current.trim() ? {} : { name }),
       competitors,
       market: form.market,
       exchange: form.market === 'KR' ? (form.exchange || 'KS') : '',

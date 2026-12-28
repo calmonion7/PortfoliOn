@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, BackgroundTasks, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from typing import List
+from typing import List, Optional
 from services import storage, errors, cache as cache_svc, report_generator, consensus_pipeline as _pipeline
 from services import market as market_svc
 from services.utils import ticker_exists_in, find_ticker, infer_market, is_valid_ticker
@@ -44,6 +44,10 @@ class WatchlistStock(BaseModel):
         if not is_valid_ticker(v):
             raise ValueError("ticker must be 1-15 chars of letters, digits, '.' or '-'")
         return v
+
+
+class WatchlistStockUpdate(WatchlistStock):
+    name: Optional[str] = None  # 없으면 이름을 고치지 않은 것이다
 
 
 class PromotePayload(BaseModel):
@@ -127,16 +131,16 @@ def add_watchlist_stock(stock: WatchlistStock, background_tasks: BackgroundTasks
 
 
 @router.put("/{ticker}")
-def update_watchlist_stock(ticker: str, stock: WatchlistStock, user_id: str = Depends(get_current_user)):
+def update_watchlist_stock(ticker: str, stock: WatchlistStockUpdate, user_id: str = Depends(get_current_user)):
     watchlist = storage.get_watchlist_tickers(user_id)
     if ticker.upper() not in [t.upper() for t in watchlist]:
         raise errors.not_found(ticker, "watchlist")
 
     if is_admin(user_id):
         # 편집 가능 필드(name, competitors)만 갱신 — 구조화 분석(moat/growth_plan 등)은 보존
-        storage.update_ticker_meta(ticker, stock.name, stock.competitors)
+        storage.update_ticker_meta(ticker, stock.name or "", stock.competitors)
         storage.set_custom_name(user_id, ticker, "")
-    else:
+    elif stock.name is not None:
         # 보통 사용자는 내 이름만 바꾼다 — 공용 정보(competitors·market·exchange)는 저장된 값 그대로
         storage.set_custom_name(user_id, ticker, stock.name)
 

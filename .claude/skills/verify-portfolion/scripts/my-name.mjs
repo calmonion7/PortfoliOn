@@ -1,11 +1,11 @@
-// 수정 창에서 고친 회사명이 내 목록과 상세에 보이고 추천·비교에는 공용 이름이 보이는지, 보유로 옮겨도 남고, 원래 이름으로 고치면 돌아오는지 본다. launch-local.sh 로 띄운 것에서만 쓴다(리포트 상세는 바깥을 부를 수 있다).
+// 수정 창에서 고친 회사명이 내 목록과 상세에 보이고 추천·비교에는 공용 이름이 보이는지, 보유로 옮기거나 수량만 고쳐도 남고, 원래 이름으로 고치면 돌아오는지 본다. launch-local.sh 로 띄운 것에서만 쓴다(리포트 상세는 바깥을 부를 수 있다).
 // 사용:  BASE·PORTFOLION_TEST_PASSWORD 는 instance.env 의 값. node .claude/skills/verify-portfolion/scripts/my-name.mjs --out <캡처 폴더>
 import { drive, TICKER } from "./lib.mjs";
 
 const SHARED = "검증용 가짜 종목", MINE = "내가 정한 이름";
 
 await drive("my-name", "http://127.0.0.1:4370", async (t) => {
-  const { BASE, page, ok, snap, enter, tab, card, promote } = t;
+  const { BASE, page, ok, snap, enter, tab, card, promote, edit } = t;
   const modal = page.locator(".modal");
   /** 수정 창은 목록과 따로 받는 자료로 채워진다. 비었으면 닫고 다시 연다(lib.mjs 의 edit 와 같은 까닭) */
   const rename = async (from, to) => {
@@ -60,6 +60,11 @@ await drive("my-name", "http://127.0.0.1:4370", async (t) => {
   await sharedScreens("2-holding-compare");
   await tab("보유").click();
   await card.waitFor();
+  await edit(10, 12.5);
+  await page.goto(`${BASE}/reports`);
+  await tab("보유").click();
+  await card.waitFor();
+  ok(`수량만 고쳐도 카드에 남는다: ${MINE}`, await card.getByText(MINE, { exact: true }).isVisible(), await card.innerText());
   await rename(MINE, SHARED);
   await shows("보유", SHARED, "3-back-detail");
 });

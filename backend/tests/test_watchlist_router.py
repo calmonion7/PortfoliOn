@@ -1,4 +1,5 @@
 from copy import deepcopy
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from unittest.mock import patch
@@ -122,6 +123,44 @@ def test_update_watchlist_stock_by_user_saves_own_name_and_keeps_shared_info():
     mock_custom_name.assert_called_once_with("test-user-id", "nvda", "내 이름")
     assert resp.json() == mine[0]
     mock_invalidate.assert_called_once_with("test-user-id")
+
+
+@pytest.mark.parametrize("admin", [False, True])
+def test_update_watchlist_stock_without_name_keeps_names(admin):
+    """이름을 보내지 않은 수정은 이름을 그대로 두고, (관리자의) 경쟁사만 바꾼다."""
+    mine = [{"ticker": "NVDA", "name": "내 이름", "competitors": ["AMD"], "market": "US", "exchange": ""}]
+    with patch("routers.watchlist.storage.get_watchlist_tickers", return_value=["NVDA"]), \
+         patch("routers.watchlist.is_admin", return_value=admin), \
+         patch("routers.watchlist.storage.get_stocks", return_value=mine), \
+         patch("routers.watchlist.storage.update_ticker_meta") as mock_update_meta, \
+         patch("routers.watchlist.storage.set_custom_name") as mock_custom_name, \
+         patch("routers.watchlist.cache_svc.invalidate_portfolio_caches"):
+        resp = client.put("/api/watchlist/NVDA", json={"ticker": "NVDA", "competitors": ["AMD", "INTC"]})
+    assert resp.status_code == 200
+    if admin:
+        mock_update_meta.assert_called_once_with("NVDA", "", ["AMD", "INTC"])
+        mock_custom_name.assert_called_once_with("test-user-id", "NVDA", "")
+    else:
+        mock_update_meta.assert_not_called()
+        mock_custom_name.assert_not_called()
+
+
+def test_update_watchlist_stock_by_user_with_empty_name_clears_own_name():
+    """이름을 비워 보내면 내 이름을 지운다 — 보내지 않은 것과 다르다."""
+    mine = [{"ticker": "NVDA", "name": "Nvidia", "competitors": [], "market": "US", "exchange": ""}]
+    with patch("routers.watchlist.storage.get_watchlist_tickers", return_value=["NVDA"]), \
+         patch("routers.watchlist.is_admin", return_value=False), \
+         patch("routers.watchlist.storage.get_stocks", return_value=mine), \
+         patch("routers.watchlist.storage.set_custom_name") as mock_custom_name, \
+         patch("routers.watchlist.cache_svc.invalidate_portfolio_caches"):
+        resp = client.put("/api/watchlist/NVDA", json={"ticker": "NVDA", "name": ""})
+    assert resp.status_code == 200
+    mock_custom_name.assert_called_once_with("test-user-id", "NVDA", "")
+
+
+def test_add_watchlist_stock_requires_name():
+    resp = client.post("/api/watchlist", json={"ticker": "TSLA"})
+    assert resp.status_code == 422
 
 
 def test_update_not_in_watchlist_returns_404():
