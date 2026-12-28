@@ -54,6 +54,7 @@ CREATE TABLE user_stocks (
   stop_price   numeric,
   target_weight numeric,
   pinned    boolean NOT NULL DEFAULT false,
+  custom_name text,
   PRIMARY KEY (user_id, ticker)
 );
 

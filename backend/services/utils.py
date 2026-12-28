@@ -7,6 +7,7 @@ from typing import Optional
 from zoneinfo import ZoneInfo
 
 TICKER_RE = re.compile(r"^[A-Za-z0-9.\-]{1,15}$")
+_KR_TICKER_RE = re.compile(r"^\d[0-9A-Z]{5}$")
 EXCHANGE_RE = re.compile(r"[A-Za-z]{0,10}")
 
 
@@ -32,6 +33,11 @@ def now_kst():
 def is_valid_ticker(ticker: str) -> bool:
     """티커 형식 검증: strip·upper 후 영숫자+'.'/'-' 1~15자만 허용 (공백/잡문자/빈값/과길이 거부)."""
     return bool(TICKER_RE.match(ticker.strip().upper()))
+
+
+def infer_market(ticker: str) -> str:
+    """종목코드 모양으로 시장을 정한다: 숫자로 시작하는 6자리(005930·0126Z0)는 KR, 나머지는 US."""
+    return "KR" if _KR_TICKER_RE.match(ticker.strip().upper()) else "US"
 
 
 def clean_tickers(tickers: list[str]) -> list[str]:

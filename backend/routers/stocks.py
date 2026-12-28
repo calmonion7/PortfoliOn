@@ -522,7 +522,7 @@ def _enriched_at_map(tickers: list) -> dict:
 
 @router.get("")
 def get_stocks(user_id: str = Depends(get_current_user_or_api_key)):
-    portfolio = storage.get_global_portfolio() if user_id == _API_KEY_USER_ID else storage.get_full_portfolio(user_id)
+    portfolio = storage.get_global_portfolio() if user_id == _API_KEY_USER_ID else storage.get_full_portfolio(user_id, shared_names=True)
     result = []
     for s in portfolio["stocks"]:
         result.append({"ticker": s["ticker"], "name": s.get("name", s["ticker"]), "type": "holding", "market": s.get("market", "US")})

@@ -86,7 +86,7 @@ def _official(data, peers_key, ticker):
     """이름을 자사 행의 시세 제공처 이름(없으면 티커)으로 바꾸고, 티커 형식이 아닌 비교 행은 버린다."""
     peers = [p for p in data.get(peers_key) or [] if _is_ticker(p.get("ticker"))]
     own = next((p.get("name") for p in peers if p.get("is_self")), None)
-    return {**_without(data, "moat", "growth_plan", "exchange"), "name": own or ticker, peers_key: peers}
+    return {**_without(data, "shared_name", "moat", "growth_plan", "exchange"), "name": own or ticker, peers_key: peers}
 
 
 def _clean_stocks(data):

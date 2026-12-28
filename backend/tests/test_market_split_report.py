@@ -140,6 +140,12 @@ def _add_client(module):
     return TestClient(app)
 
 
+def _shared(ticker, name, market="US", exchange=""):
+    """storage.get_shared_stock이 돌려주는 공용 한 행."""
+    return {"ticker": ticker, "name": name, "market": market, "exchange": exchange,
+            "competitors": [], "moat": "", "growth_plan": "", "is_etf": False}
+
+
 def test_portfolio_add_kr_uses_kr_expected_date(monkeypatch):
     import routers.portfolio as portfolio
     client = _add_client(portfolio)
@@ -151,7 +157,10 @@ def test_portfolio_add_kr_uses_kr_expected_date(monkeypatch):
             return [{"x": 1}]  # 존재 → 생성 큐잉 안 함
         return []
 
-    with patch("routers.portfolio.storage.get_holdings", return_value=[]), \
+    with patch("routers.portfolio.storage.get_shared_stock", side_effect=[None, _shared("005930", "삼성전자", "KR", "KS")]), \
+         patch("routers.portfolio.storage.set_custom_name"), \
+         patch("routers.portfolio.is_admin", return_value=False), \
+         patch("routers.portfolio.storage.get_holdings", return_value=[]), \
          patch("routers.portfolio.storage.get_stocks", return_value=[]), \
          patch("routers.portfolio.storage.save_stocks"), \
          patch("routers.portfolio.storage.save_holdings"), \
@@ -232,7 +241,11 @@ def test_watchlist_add_us_uses_us_expected_date(monkeypatch):
             return [{"x": 1}]
         return []
 
-    with patch("routers.watchlist.storage.get_holdings", return_value=[]), \
+    with patch("routers.watchlist.storage.get_shared_stock", side_effect=[None, _shared("AAPL", "Apple")]), \
+         patch("routers.watchlist.storage.set_custom_name"), \
+         patch("routers.watchlist.is_admin", return_value=False), \
+         patch("routers.watchlist.market_svc.get_quote", return_value={}), \
+         patch("routers.watchlist.storage.get_holdings", return_value=[]), \
          patch("routers.watchlist.storage.get_watchlist_tickers", return_value=[]), \
          patch("routers.watchlist.storage.get_stocks", return_value=[]), \
          patch("routers.watchlist.storage.save_stocks"), \

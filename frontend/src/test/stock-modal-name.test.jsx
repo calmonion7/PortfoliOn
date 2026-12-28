@@ -1,4 +1,4 @@
-// 회사명은 서버가 시세 제공처 값으로 채운다 — 창에서는 보여 주기만 한다.
+// 회사명을 적으면 내 화면에 보이는 이름이 된다. 비워 두면 서버가 공용 이름을 쓴다.
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 
@@ -15,9 +15,9 @@ const nameInput = () => screen.getByText('회사명').parentElement.querySelecto
 const tickerInput = () => screen.getByPlaceholderText('티커 (예: NFLX)')
 
 describe('StockModal 회사명', () => {
-  it('입력할 수 없고, 비어 있으면 자동으로 채워진다고 알린다', () => {
+  it('적을 수 있고, 비워도 되며 비어 있으면 자동으로 채워진다고 알린다', () => {
     render(<StockModal onSave={vi.fn()} onClose={vi.fn()} />)
-    expect(nameInput().readOnly).toBe(true)
+    expect(nameInput().readOnly).toBe(false)
     expect(nameInput().required).toBe(false)
     expect(nameInput().placeholder).toBe('저장하면 자동으로 채워집니다')
   })
