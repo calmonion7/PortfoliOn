@@ -330,8 +330,7 @@ def _python39():
 @pytest.mark.parametrize("old", [False, True], ids=["current", "python3.9"])
 def test_protocol_round_trip(app, env_file, old):
     python = _python39() if old else sys.executable
-    if not python:
-        pytest.skip("python3.9 없음")
+    assert python, "python3.9를 찾지 못했다 — 창구는 3.9로도 떠야 한다"
     out, r = _talk([
         {"jsonrpc": "2.0", "id": 0, "method": "initialize",
          "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}},
