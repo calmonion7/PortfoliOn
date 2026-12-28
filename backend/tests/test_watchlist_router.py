@@ -19,6 +19,12 @@ SAMPLE_HOLDINGS = [{"ticker": "NFLX", "quantity": 10, "avg_cost": 85.59}]
 SAMPLE_WATCHLIST = ["NVDA"]
 
 
+def _shared(ticker, name, market="US", exchange=""):
+    """storage.get_shared_stock이 돌려주는 공용 한 행."""
+    return {"ticker": ticker, "name": name, "market": market, "exchange": exchange,
+            "competitors": [], "moat": "", "growth_plan": "", "is_etf": False}
+
+
 def test_get_watchlist_returns_items():
     with patch("routers.watchlist.storage.get_watchlist_tickers", return_value=SAMPLE_WATCHLIST), \
          patch("routers.watchlist.storage.get_stocks", return_value=SAMPLE_STOCKS):
@@ -29,7 +35,11 @@ def test_get_watchlist_returns_items():
 
 
 def test_add_watchlist_stock_saves_ticker_and_stock_data():
-    with patch("routers.watchlist.storage.get_holdings", return_value=[]), \
+    with patch("routers.watchlist.storage.get_shared_stock", side_effect=[None, _shared("TSLA", "Tesla")]), \
+         patch("routers.watchlist.storage.set_custom_name"), \
+         patch("routers.watchlist.is_admin", return_value=False), \
+         patch("routers.watchlist.market_svc.get_quote", return_value={}), \
+         patch("routers.watchlist.storage.get_holdings", return_value=[]), \
          patch("routers.watchlist.storage.get_watchlist_tickers", return_value=[]), \
          patch("routers.watchlist.storage.get_stocks", return_value=[]), \
          patch("routers.watchlist.storage.save_stocks") as mock_save_stocks, \
@@ -52,7 +62,8 @@ def test_add_watchlist_stock_saves_ticker_and_stock_data():
 
 
 def test_add_duplicate_in_holdings_returns_400():
-    with patch("routers.watchlist.storage.get_holdings", return_value=SAMPLE_HOLDINGS), \
+    with patch("routers.watchlist.storage.get_shared_stock", return_value=_shared("NFLX", "Netflix")), \
+         patch("routers.watchlist.storage.get_holdings", return_value=SAMPLE_HOLDINGS), \
          patch("routers.watchlist.storage.get_watchlist_tickers", return_value=[]):
         resp = client.post("/api/watchlist", json={
             "ticker": "NFLX", "name": "Netflix",
@@ -62,7 +73,8 @@ def test_add_duplicate_in_holdings_returns_400():
 
 
 def test_add_duplicate_in_watchlist_returns_400():
-    with patch("routers.watchlist.storage.get_holdings", return_value=[]), \
+    with patch("routers.watchlist.storage.get_shared_stock", return_value=_shared("NVDA", "Nvidia")), \
+         patch("routers.watchlist.storage.get_holdings", return_value=[]), \
          patch("routers.watchlist.storage.get_watchlist_tickers", return_value=SAMPLE_WATCHLIST):
         resp = client.post("/api/watchlist", json={
             "ticker": "NVDA", "name": "Nvidia",
@@ -170,7 +182,11 @@ def test_promote_invalidates_dashboard_cache():
 
 
 def test_add_watchlist_stock_triggers_report_when_no_snapshot():
-    with patch("routers.watchlist.storage.get_holdings", return_value=[]), \
+    with patch("routers.watchlist.storage.get_shared_stock", side_effect=[None, _shared("TSLA", "Tesla")]), \
+         patch("routers.watchlist.storage.set_custom_name"), \
+         patch("routers.watchlist.is_admin", return_value=False), \
+         patch("routers.watchlist.market_svc.get_quote", return_value={}), \
+         patch("routers.watchlist.storage.get_holdings", return_value=[]), \
          patch("routers.watchlist.storage.get_watchlist_tickers", return_value=[]), \
          patch("routers.watchlist.storage.get_stocks", return_value=[]), \
          patch("routers.watchlist.storage.save_stocks"), \
@@ -192,7 +208,11 @@ def test_add_watchlist_stock_triggers_report_when_no_snapshot():
 
 
 def test_add_watchlist_stock_skips_report_when_snapshot_exists():
-    with patch("routers.watchlist.storage.get_holdings", return_value=[]), \
+    with patch("routers.watchlist.storage.get_shared_stock", side_effect=[None, _shared("TSLA", "Tesla")]), \
+         patch("routers.watchlist.storage.set_custom_name"), \
+         patch("routers.watchlist.is_admin", return_value=False), \
+         patch("routers.watchlist.market_svc.get_quote", return_value={}), \
+         patch("routers.watchlist.storage.get_holdings", return_value=[]), \
          patch("routers.watchlist.storage.get_watchlist_tickers", return_value=[]), \
          patch("routers.watchlist.storage.get_stocks", return_value=[]), \
          patch("routers.watchlist.storage.save_stocks"), \

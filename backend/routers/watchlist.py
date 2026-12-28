@@ -3,9 +3,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from typing import List
 from services import storage, errors, cache as cache_svc, report_generator, consensus_pipeline as _pipeline
 from services import market as market_svc
-from services.utils import ticker_exists_in, find_ticker, is_valid_ticker
+from services.utils import ticker_exists_in, find_ticker, infer_market, is_valid_ticker
 from services.db import query as db_query
-from auth import get_current_user
+from auth import get_current_user, is_admin
 import logging
 
 logger = logging.getLogger(__name__)
@@ -33,8 +33,6 @@ class WatchlistStock(BaseModel):
     ticker: str
     name: str
     competitors: List[str] = []
-    moat: str = ""
-    growth_plan: str = ""
     market: str = "US"
     exchange: str = ""
     security_type: str = "EQUITY"
@@ -67,14 +65,19 @@ def get_watchlist(user_id: str = Depends(get_current_user)):
 
 @router.post("", status_code=201)
 def add_watchlist_stock(stock: WatchlistStock, background_tasks: BackgroundTasks, user_id: str = Depends(get_current_user)):
+    # 공용 정보(tickers)가 있으면 그 값을, 처음 나온 종목이면 종목코드로 시장을 정한다 — 요청의 market은 쓰지 않는다
+    shared = storage.get_shared_stock(stock.ticker)
+    if shared:
+        market, exchange = shared["market"], shared["exchange"]
+    else:
+        market = infer_market(stock.ticker)
+        exchange = "" if market == "US" else (stock.exchange if stock.exchange in ("KS", "KQ") else "KS")
+
     quote = None
-    if stock.market == "KR":
-        quote = market_svc.get_quote(stock.ticker, "KR", stock.exchange)
+    if market == "KR":
+        quote = market_svc.get_quote(stock.ticker, "KR", exchange)
         if quote.get("delisted"):
             raise HTTPException(status_code=422, detail="상장폐지 종목입니다. 등록할 수 없습니다.")
-
-    # 이름칸이 비거나 티커면 quote 실명으로 대체(종목번호로 박히는 것 방지)
-    name = market_svc.resolve_name(stock.ticker, stock.market, stock.exchange, stock.name, quote=quote)
 
     holdings = storage.get_holdings(user_id)
     watchlist = storage.get_watchlist_tickers(user_id)
@@ -84,42 +87,42 @@ def add_watchlist_stock(stock: WatchlistStock, background_tasks: BackgroundTasks
 
     stocks = storage.get_stocks(user_id)
     if not ticker_exists_in(stocks, stock.ticker):
+        admin = is_admin(user_id)
+        # 처음 나온 종목의 공용 이름: 관리자가 적은 이름, 그 밖에는 시세의 실명
+        name = shared["name"] if shared else market_svc.resolve_name(
+            stock.ticker, market, exchange, stock.name if admin else "", quote=quote)
         storage.save_stocks(user_id, [{
-            "ticker": stock.ticker.upper(), "name": name,
-            "competitors": stock.competitors, "moat": stock.moat, "growth_plan": stock.growth_plan,
-            "market": stock.market, "exchange": stock.exchange,
+            "ticker": stock.ticker, "name": name, "market": market, "exchange": exchange,
             "security_type": stock.security_type,
         }])
+        if not admin:
+            storage.set_custom_name(user_id, stock.ticker, stock.name)
+        elif stock.competitors:
+            storage.update_ticker_meta(stock.ticker, "", stock.competitors)
 
     watchlist.append(stock.ticker.upper())
     storage.save_watchlist_tickers(user_id, watchlist)
     cache_svc.invalidate_portfolio_caches(user_id)
 
-    target_date = storage.expected_report_date(stock.market)
+    # 리포트와 응답은 저장된 공용 정보로 만든다 — 요청 본문 값을 넘기지 않는다
+    shared = storage.get_shared_stock(stock.ticker)
+    target_date = storage.expected_report_date(shared["market"])
     existing = db_query(
         "SELECT 1 FROM snapshots WHERE ticker = %s AND date = %s LIMIT 1",
         (stock.ticker.upper(), target_date),
     )
     if not existing:
-        stock_dict = {
-            "ticker": stock.ticker.upper(),
-            "name": name,
-            "market": stock.market,
-            "exchange": stock.exchange,
-            "competitors": stock.competitors,
-            "moat": stock.moat,
-            "growth_plan": stock.growth_plan,
-            "security_type": stock.security_type,
-            "_target_date": target_date,
-        }
-        if stock.security_type == "ETF":
+        stock_dict = {**shared, "_target_date": target_date}
+        if shared["is_etf"]:
             background_tasks.add_task(_generate_etf_report, stock_dict)
         else:
             background_tasks.add_task(_generate_with_consensus, stock_dict)
 
-    return {"ticker": stock.ticker.upper(), "name": name,
-            "competitors": stock.competitors, "moat": stock.moat, "growth_plan": stock.growth_plan,
-            "market": stock.market, "exchange": stock.exchange, "security_type": stock.security_type,
+    my_name = (find_ticker(storage.get_stocks(user_id), stock.ticker) or shared)["name"]
+    return {"ticker": stock.ticker.upper(), "name": my_name,
+            "competitors": shared["competitors"], "moat": shared["moat"], "growth_plan": shared["growth_plan"],
+            "market": shared["market"], "exchange": shared["exchange"],
+            "security_type": "ETF" if shared["is_etf"] else "EQUITY",
             "report_queued": not bool(existing)}
 
 

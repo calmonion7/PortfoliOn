@@ -24,6 +24,12 @@ SAMPLE_FULL = {
 }
 
 
+def _shared(ticker, name, market="US", exchange=""):
+    """storage.get_shared_stock이 돌려주는 공용 한 행."""
+    return {"ticker": ticker, "name": name, "market": market, "exchange": exchange,
+            "competitors": [], "moat": "", "growth_plan": "", "is_etf": False}
+
+
 def test_get_portfolio_returns_full_portfolio():
     with patch("routers.portfolio.storage.get_full_portfolio", return_value=SAMPLE_FULL):
         resp = client.get("/api/portfolio")
@@ -32,7 +38,11 @@ def test_get_portfolio_returns_full_portfolio():
 
 
 def test_add_stock_saves_to_holdings_and_stocks():
-    with patch("routers.portfolio.storage.get_holdings", return_value=[]), \
+    with patch("routers.portfolio.storage.get_shared_stock", side_effect=[None, _shared("NVDA", "Nvidia")]), \
+         patch("routers.portfolio.storage.set_custom_name"), \
+         patch("routers.portfolio.is_admin", return_value=False), \
+         patch("routers.portfolio.market_svc.get_quote", return_value={}), \
+         patch("routers.portfolio.storage.get_holdings", return_value=[]), \
          patch("routers.portfolio.storage.get_stocks", return_value=[]), \
          patch("routers.portfolio.storage.save_stocks") as mock_save_stocks, \
          patch("routers.portfolio.storage.save_holdings") as mock_save_holdings, \
@@ -55,7 +65,8 @@ def test_add_stock_saves_to_holdings_and_stocks():
 
 
 def test_add_duplicate_ticker_returns_400():
-    with patch("routers.portfolio.storage.get_holdings", return_value=SAMPLE_HOLDINGS):
+    with patch("routers.portfolio.storage.get_shared_stock", return_value=_shared("NFLX", "Netflix")), \
+         patch("routers.portfolio.storage.get_holdings", return_value=SAMPLE_HOLDINGS):
         resp = client.post("/api/portfolio", json={
             "ticker": "NFLX", "name": "Netflix", "quantity": 5, "avg_cost": 90.0,
             "competitors": [], "moat": "", "growth_plan": ""
@@ -120,7 +131,11 @@ def test_delete_nonexistent_ticker_returns_404():
 
 
 def test_add_stock_triggers_report_when_no_snapshot():
-    with patch("routers.portfolio.storage.get_holdings", return_value=[]), \
+    with patch("routers.portfolio.storage.get_shared_stock", side_effect=[None, _shared("TSLA", "Tesla")]), \
+         patch("routers.portfolio.storage.set_custom_name"), \
+         patch("routers.portfolio.is_admin", return_value=False), \
+         patch("routers.portfolio.market_svc.get_quote", return_value={}), \
+         patch("routers.portfolio.storage.get_holdings", return_value=[]), \
          patch("routers.portfolio.storage.get_stocks", return_value=[]), \
          patch("routers.portfolio.storage.save_stocks"), \
          patch("routers.portfolio.storage.save_holdings"), \
@@ -141,7 +156,11 @@ def test_add_stock_triggers_report_when_no_snapshot():
 
 
 def test_add_stock_skips_report_when_snapshot_exists():
-    with patch("routers.portfolio.storage.get_holdings", return_value=[]), \
+    with patch("routers.portfolio.storage.get_shared_stock", side_effect=[None, _shared("TSLA", "Tesla")]), \
+         patch("routers.portfolio.storage.set_custom_name"), \
+         patch("routers.portfolio.is_admin", return_value=False), \
+         patch("routers.portfolio.market_svc.get_quote", return_value={}), \
+         patch("routers.portfolio.storage.get_holdings", return_value=[]), \
          patch("routers.portfolio.storage.get_stocks", return_value=[]), \
          patch("routers.portfolio.storage.save_stocks"), \
          patch("routers.portfolio.storage.save_holdings"), \
