@@ -549,6 +549,7 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
     {
       "ticker": "AAPL",
       "name": "Apple Inc.",
+      "custom_name": null,
       "quantity": 10,
       "avg_cost": 150.0,
       "target_price": 220.0,
@@ -563,7 +564,8 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
   "watchlist": [
     {
       "ticker": "TSLA",
-      "name": "Tesla Inc.",
+      "name": "내 테슬라",
+      "custom_name": "내 테슬라",
       "competitors": [],
       "moat": "",
       "growth_plan": "",
@@ -573,6 +575,10 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
   ]
 }
 ```
+
+- `name` — 내가 정한 개인 이름이 있으면 그것, 없으면 모두가 함께 보는 공용 이름
+- `custom_name` — 내가 정한 개인 이름. 없으면 `null`
+- 시장·거래소·경쟁사·분석 글은 모든 사용자가 함께 보는 공용 값
 
 ---
 
@@ -592,8 +598,6 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
   "target_price": 220.0,
   "stop_price": 140.0,
   "competitors": ["MSFT", "GOOGL"],
-  "moat": "생태계 락인",
-  "growth_plan": "서비스 매출 확대",
   "market": "US",
   "exchange": "",
   "security_type": "EQUITY"
@@ -603,17 +607,22 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
 | `ticker` | string | ✅ | 종목 코드 (strip·자동 대문자 변환, `^[A-Za-z0-9.\-]{1,15}$` 형식 검증 — 공백/잡문자/빈값/과길이 거부) |
-| `name` | string | ✅ | 종목명 |
+| `name` | string | ✅ | 내 종목명. 아래 「공용 정보와 개인 이름」 참조 |
 | `quantity` | float | ✅ | 보유 수량 |
 | `avg_cost` | float | ✅ | 평균 매입 단가 |
 | `target_price` | float\|null | ❌ | 사용자 목표가(익절, native 통화, 기본값: `null`) — 애널리스트 컨센서스 목표가와 별개 |
 | `stop_price` | float\|null | ❌ | 사용자 손절가(native 통화, 기본값: `null`) |
-| `competitors` | string[] | ❌ | 경쟁사 티커 목록 (기본값: `[]`) |
-| `moat` | string | ❌ | 경제적 해자 설명 (기본값: `""`) |
-| `growth_plan` | string | ❌ | 성장 계획 메모 (기본값: `""`) |
-| `market` | string | ❌ | 시장 구분 `US`\|`KR` (기본값: `"US"`) |
-| `exchange` | string | ❌ | KR 거래소 접미사 `KS`\|`KQ`(yfinance/키움 심볼용, 기본값: `""`) |
-| `security_type` | string | ❌ | 증권 유형 `EQUITY`\|`ETF` (기본값: `"EQUITY"`) — `ETF`면 컨센서스 백필 없이 리포트만 생성 |
+| `competitors` | string[] | ❌ | 경쟁사 티커 목록 (기본값: `[]`). **관리자만** — 종목이 내 목록에 처음 들어오고 값이 비어 있지 않을 때 공용 경쟁사로 저장 |
+| `market` | string | ❌ | 받지만 쓰지 않음. 이미 있는 종목은 공용 값, 처음 등록하는 종목은 종목코드로 정함(숫자로 시작하는 6자리면 `KR`, 아니면 `US`) |
+| `exchange` | string | ❌ | 처음 등록하는 KR 종목에만 쓰임 `KS`\|`KQ` (그 밖의 값이면 `KS`) |
+| `security_type` | string | ❌ | 처음 등록하는 종목에만 쓰임 `EQUITY`\|`ETF` (기본값: `"EQUITY"`) — `ETF` 종목은 컨센서스 백필 없이 리포트만 생성 |
+
+**공용 정보와 개인 이름** (`POST /api/watchlist`도 같다)
+
+- 종목의 이름·시장·거래소·ETF 여부·경쟁사·분석 글은 모든 사용자가 함께 쓴다. 이미 있는 종목을 추가해도 그대로다(위의 관리자 `competitors`만 예외).
+- 처음 등록하는 종목의 공용 이름은 시세의 종목명이다. 관리자가 적은 이름이 있으면 그것을 쓴다.
+- 보통 사용자가 적은 `name`은 공용 이름과 다를 때 내 개인 이름으로 저장된다.
+- 이미 관심에 있는 종목을 `POST /api/portfolio`로 담으면 `name`·`competitors`는 반영되지 않는다.
 
 **Response `201`**
 ```json
@@ -633,6 +642,8 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
 }
 ```
 
+응답의 `name`은 내게 보이는 이름이고 `market`·`exchange`·`competitors`·`moat`·`growth_plan`은 공용 값이다(분석이 없으면 `null`).
+
 `report_queued` — 해당 시장의 기대 리포트 날짜(`expected_report_date`)에 스냅샷이 이미 있으면 `false`(신규 생성 큐잉 안 함), 없으면 `true`.
 
 **Error `400`** — 이미 보유 중인 ticker
@@ -649,9 +660,15 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
 
 **Path Parameter:** `ticker` — 종목 코드
 
-**Request Body** — `POST /api/portfolio`와 동일한 스키마
+**Request Body** — `POST /api/portfolio`와 동일한 스키마. 수량·평단·목표가·손절가는 내 것만 바뀐다. 이름과 경쟁사는 아래와 같다.
 
-**Response `200`** — 수정된 종목 객체
+| 필드 | 관리자 | 보통 사용자 |
+|------|--------|-------------|
+| `name` | 공용 이름을 바꾼다(빈 값·티커면 유지). 내 개인 이름은 비운다 | 내 개인 이름을 바꾼다. 빈 값·티커·공용 이름과 같으면 공용 이름을 따른다 |
+| `competitors` | 공용 경쟁사를 바꾼다 | 무시 |
+| `market`·`exchange`·`security_type` | 무시 | 무시 |
+
+**Response `200`** — `ticker`·`quantity`·`avg_cost`·`target_price`·`stop_price`·`market`·`exchange`·`name`·`competitors`. `name`은 저장 뒤 내게 보이는 이름, `market`·`exchange`·`competitors`는 저장돼 있는 값
 
 **Error `404`** — ticker 없음
 
@@ -796,7 +813,7 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
 
 | 필드 | 설명 |
 |------|------|
-| `holdings[].name` | 종목명(공유 마스터 `tickers.name`) |
+| `holdings[].name` | 종목명(개인 이름이 있으면 그것, 없으면 공용 이름 `tickers.name`) |
 | `holdings[].current_value_krw` | 현재 평가액(KRW 환산). US는 저장 FX(`market_cache` 'fx') 사용, 없으면 `no_fx=true`로 계산 제외 |
 | `holdings[].current_weight` | **전체 포트폴리오** 대비 현재 비중(%). 미설정 종목도 표시됨. `no_fx` 종목만 `null` |
 | `holdings[].target_weight` | 사용자가 설정한 목표 비중(%, 전체 포트 대비) — 미설정 시 `null`(`untargeted=true`). 정규화하지 않음 |
@@ -857,7 +874,7 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
 
 | 필드 | 설명 |
 |------|------|
-| `holdings[]` | 종목별 비중 내림차순. `no_fx` 종목은 제외 |
+| `holdings[]` | 종목별 비중 내림차순. `no_fx` 종목은 제외. `name`은 개인 이름이 있으면 그것, 없으면 공용 이름 |
 | `currency` | `market`(KR/US) 기준 그룹 합. 정보성 표시 — 경고 없음 |
 | `sector` | 섹터별 그룹 합(미상은 `기타`) |
 | `concentration.top3_pct` / `top5_pct` | 비중 상위 3/5종목 합(%) |
@@ -943,6 +960,8 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
 ]
 ```
 
+`name`은 개인 이름이 있으면 그것, 없으면 공용 이름. 나머지는 공용 값.
+
 ---
 
 ### `POST /api/watchlist`
@@ -957,20 +976,39 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
   "ticker": "TSLA",
   "name": "Tesla Inc.",
   "competitors": [],
-  "moat": "",
-  "growth_plan": ""
+  "market": "US",
+  "exchange": "",
+  "security_type": "EQUITY"
 }
 ```
 
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
 | `ticker` | string | ✅ | 종목 코드 (strip·자동 대문자 변환, `^[A-Za-z0-9.\-]{1,15}$` 형식 검증 — 공백/잡문자/빈값/과길이 거부) |
-| `name` | string | ✅ | 종목명 |
-| `competitors` | string[] | ❌ | 경쟁사 티커 목록 |
-| `moat` | string | ❌ | 경제적 해자 |
-| `growth_plan` | string | ❌ | 성장 계획 |
+| `name` | string | ✅ | 내 종목명 |
+| `competitors` | string[] | ❌ | 경쟁사 티커 목록. 관리자만 |
+| `market` | string | ❌ | 받지만 쓰지 않음 |
+| `exchange` | string | ❌ | 처음 등록하는 KR 종목에만 쓰임 `KS`\|`KQ` |
+| `security_type` | string | ❌ | 처음 등록하는 종목에만 쓰임 `EQUITY`\|`ETF` |
 
-**Response `201`** — 추가된 종목 객체
+어느 값이 공용이고 어느 값이 내 것인지는 `POST /api/portfolio`의 「공용 정보와 개인 이름」과 같다.
+
+**Response `201`**
+```json
+{
+  "ticker": "TSLA",
+  "name": "Tesla Inc.",
+  "competitors": [],
+  "moat": null,
+  "growth_plan": null,
+  "market": "US",
+  "exchange": "",
+  "security_type": "EQUITY",
+  "report_queued": true
+}
+```
+
+`name`은 내게 보이는 이름, 나머지 종목 정보는 공용 값. `report_queued`는 `POST /api/portfolio`와 같다.
 
 **Error `400`** — 이미 보유종목 또는 관심종목에 존재
 
@@ -986,9 +1024,9 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
 
 **Path Parameter:** `ticker` — 종목 코드
 
-**Request Body** — `POST /api/watchlist`와 동일한 스키마
+**Request Body** — `POST /api/watchlist`와 동일한 스키마. `name`·`competitors`·`market`·`exchange`·`security_type`의 처리는 `PUT /api/portfolio/{ticker}`의 표와 같다.
 
-**Response `200`** — 수정된 종목 객체
+**Response `200`** — `ticker`·`name`·`competitors`·`market`·`exchange`. `name`은 저장 뒤 내게 보이는 이름, 나머지는 저장돼 있는 값
 
 **Error `404`** — watchlist에 없는 ticker
 
@@ -1790,6 +1828,7 @@ API 키 레인은 `_API_KEY_USER_ID` 하나를 공유하므로 그 레인 안에
 | `"watchlist"` | 관심종목 |
 | `"other"` | 포트폴리오에서 제거된 종목 |
 
+- `summary.name` — 내 목록(`scope=mine`, 기본)에서는 개인 이름이 있으면 그것. `scope=all`과 `X-API-Key` 호출은 공용 이름
 - `is_etf` — ETF 여부(`tickers.is_etf` 기준). ETF는 애널리스트 의견이 없어 관심(watchlist) "⚠ 경고" 서브탭/카운트에서 제외된다.
 
 응답에는 종목 맵과 함께 `last_scheduled_date`가 포함된다. 일일 리포트 배치가 시장별(`daily_report_kr`/`daily_report_us`)로 분리되어 시장마다 기대 리포트 날짜가 다르므로, 값은 시장별 기대날짜 **객체**다.
@@ -1864,6 +1903,7 @@ API 키 레인은 `_API_KEY_USER_ID` 하나를 공유하므로 그 레인 안에
 |------|------|------|
 | `enriched_at` | string \| null | AI 분석(enrich)이 마지막으로 기록된 시각(ISO). 정본은 `tickers.enriched_at` 컬럼이며 스냅샷 `data` JSON에는 없다 |
 | `summary` | object \| null | 요약 JSON (없으면 `null`). 스냅샷 `data` 전체 + `is_etf`·`analyst_target` |
+| `summary.name` | string | 호출한 사용자의 개인 이름이 있으면 그것, 없으면 공용 이름. `X-API-Key` 호출은 공용 이름 |
 | `summary.ev_ebitda` | number \| null | 해당 종목의 EV/EBITDA 배수. KR·US 모두 yfinance `enterpriseToEbitda` 소스(KR은 task#169부터 채워짐 — 이전엔 항상 `null` 고정, ADR-0024) |
 | `summary.competitors_data` | object[] | 경쟁사 비교 데이터. 자기 종목(`is_self: true`)을 포함해 시가총액 내림차순 정렬 |
 | `summary.competitors_data[].psr` | number \| null | 주가매출비율(additive, task#169). KR=Naver TTM 계산(메인 종목과 동일 로직), US=yfinance `priceToSalesTrailing12Months` |
