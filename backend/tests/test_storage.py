@@ -152,45 +152,83 @@ def test_save_stocks_marks_etf_false_for_equity():
     assert params[-1] is False
 
 
-def test_save_stocks_preserves_is_etf_on_conflict():
-    """재저장 시 security_type 누락으로 is_etf가 FALSE로 덮이지 않게 OR 보존 가드가 있어야 한다."""
+def test_save_stocks_keeps_existing_shared_row():
+    """이미 있는 종목의 공용 행(이름·시장·경쟁사·분석·ETF 구분)은 어떤 열도 갱신하지 않는다."""
     sql, _ = _capture_save_stocks(
-        {"ticker": "AAPL", "name": "Apple", "market": "US"}
+        {"ticker": "ZZCHECK", "name": "다른 이름", "market": "KR", "security_type": "ETF"}
     )
-    assert "is_etf=tickers.is_etf OR EXCLUDED.is_etf" in sql
+    assert "ON CONFLICT (ticker) DO NOTHING" in sql
+    assert "DO UPDATE" not in sql
 
 
-# ── save_holdings / save_stocks: 종목명 ticker 클로버 방어 (stock-name-ticker-revert-fix) ──
-
-def _capture_save_holdings(holding: dict):
-    """save_holdings 실행 중 tickers INSERT의 (sql, params)를 캡처해 반환."""
+def test_save_holdings_writes_only_user_stocks():
+    """보유 저장은 내 목록만 바꾼다 — 추가·수정·보유 해제 어느 갈래에서도 tickers에 쓰지 않는다."""
     from services import storage
     mock_cur = MagicMock()
-    mock_cur.fetchall.return_value = []
+    mock_cur.fetchall.return_value = [("ZZOLD",)]
     mock_conn = MagicMock()
     mock_conn.cursor.return_value.__enter__.return_value = mock_cur
     with patch("services.storage.portfolio.get_connection") as gc:
         gc.return_value.__enter__.return_value = mock_conn
-        storage.save_holdings("user-123", [holding])
-    for call in mock_cur.execute.call_args_list:
-        sql = call.args[0]
-        if "INSERT INTO tickers" in sql:
-            return sql, call.args[1]
-    raise AssertionError("tickers INSERT not executed")
+        storage.save_holdings("user-123", [{"ticker": "ZZCHECK", "name": "다른 이름", "market": "KR",
+                                            "exchange": "KQ", "quantity": 10, "avg_cost": 1.0}])
+    sqls = [c.args[0] for c in mock_cur.execute.call_args_list]
+    assert any("UPDATE user_stocks" in q for q in sqls)
+    assert any("INSERT INTO user_stocks" in q for q in sqls)
+    assert not any("tickers" in q for q in sqls)
 
 
-def test_save_holdings_guards_name_clobber_when_name_missing():
-    """name 없이 보유 저장 시 tickers UPSERT가 비파괴 가드(CASE WHEN)로 기존 name을 보존한다."""
-    sql, _ = _capture_save_holdings({"ticker": "005930", "quantity": 10, "avg_cost": 70000})
-    assert "EXCLUDED.name = EXCLUDED.ticker" in sql
-    assert "tickers.name" in sql
+# ── get_shared_stock / set_custom_name ───────────────────────────────────────
+
+def test_get_shared_stock_has_same_shared_fields_as_full_portfolio():
+    from services import storage
+    row = {"ticker": "ZZCHECK", "name": "공용 이름", "market": "KR", "exchange": "KQ", "is_etf": True,
+           "competitors": ["ZZPEER"], "moat": '{"summary": "x"}', "growth_plan": "글", "risks": "",
+           "recent_disclosures": None, "insights": None, "key_resource": None,
+           "competitor_edge": None, "market_outlook": None}
+    with patch("services.storage.portfolio.query", return_value=[row]) as mock_query:
+        shared = storage.get_shared_stock("zzcheck")
+    assert mock_query.call_args[0][1] == ("ZZCHECK",)
+    with patch("services.storage.portfolio.query", return_value=[{**row, "type": "watchlist"}]):
+        entry = storage.get_full_portfolio("user-123")["watchlist"][0]
+    assert shared == {k: v for k, v in entry.items() if k not in ("custom_name", "pinned")}
+    assert shared["moat"] == {"summary": "x"}
 
 
-def test_save_stocks_guards_name_clobber_when_name_missing():
-    """name 없이 관심종목 저장 시에도 tickers UPSERT가 비파괴 가드로 기존 name을 보존한다."""
-    sql, _ = _capture_save_stocks({"ticker": "005930", "market": "KR"})
-    assert "EXCLUDED.name = EXCLUDED.ticker" in sql
-    assert "tickers.name" in sql
+def test_get_shared_stock_none_when_missing():
+    from services import storage
+    with patch("services.storage.portfolio.query", return_value=[]):
+        assert storage.get_shared_stock("ZZCHECK") is None
+
+
+def _capture_set_custom_name(name):
+    from services import storage
+    with patch("services.storage.portfolio.execute", return_value=1) as mock_execute, \
+         patch("services.storage.names.execute") as mock_names_execute:
+        storage.set_custom_name("user-123", "zzcheck", name)
+    mock_names_execute.assert_not_called()
+    mock_execute.assert_called_once()
+    return mock_execute.call_args[0]
+
+
+def test_set_custom_name_updates_only_own_row():
+    sql, params = _capture_set_custom_name("  내 이름 ")
+    assert sql.split()[:2] == ["UPDATE", "user_stocks"]
+    assert "user_id=%s AND ticker=%s" in sql
+    assert "snapshots" not in sql
+    assert params == ("내 이름", "ZZCHECK", "user-123", "ZZCHECK")
+
+
+def test_set_custom_name_clears_when_blank_or_ticker():
+    for name in ("", "   ", "ZZCHECK", " zzCheck "):
+        _, params = _capture_set_custom_name(name)
+        assert params[0] is None, name
+
+
+def test_set_custom_name_clears_when_same_as_shared_name():
+    """공용 이름과의 비교는 SQL(NULLIF)이 한다."""
+    sql, _ = _capture_set_custom_name("공용 이름")
+    assert "NULLIF(%s, (SELECT btrim(name) FROM tickers WHERE ticker=%s))" in sql
 
 
 # ── update_ticker_meta 빈 이름 가드 ─────────────────────────────────────────
