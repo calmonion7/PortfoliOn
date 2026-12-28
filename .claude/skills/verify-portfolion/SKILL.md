@@ -51,14 +51,15 @@ node .claude/skills/verify-portfolion/scripts/<script>.mjs --out "$EVIDENCE_DIR/
 |---|---|
 | [holdings-flow](./features/holdings-flow.md) | `holdings-flow.mjs` |
 | [login-and-move](./features/login-and-move.md) | `dev-check.mjs` |
+| [my-name](./features/my-name.md) | `my-name.mjs` |
 
 - `0` 은 모두 통과, `1` 은 실패이거나 단언이 없음.
-- 두 스크립트는 같은 계정의 같은 종목을 옮긴다. **함께 돌리지 않는다.**
+- 세 스크립트는 같은 계정의 같은 종목을 옮긴다. **함께 돌리지 않는다.**
 - 로그인은 5분에 10번까지다(`rate_limit.py`). 한 번 구동에 두 번까지 쓴다. 되풀이할 때 429 가 나오면 앱 탓이 아니라 이 한도다.
 - 실패하면 단언을 고쳐 통과시키지 않는다. 먼저 살펴보기를 하고, 앱과 지도 가운데 어느 쪽이 틀렸는지 가린다.
 - 새 화면은 `scripts/lib.mjs` 의 `drive` 로 스크립트를 하나 더 쓴다.
 
-`scripts/check-core.sh <증거 폴더>` 는 띄우기, 두 구동, 내리기를 한 번에 한다.
+`scripts/check-core.sh <증거 폴더>` 는 띄우기, `holdings-flow` 와 `dev-check` 구동, 내리기를 한 번에 한다.
 
 ## 떠 있는 dev 확인
 
