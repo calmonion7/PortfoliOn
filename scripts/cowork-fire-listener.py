@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """PortfoliOn 로컬 fire 리스너 (ADR-0028 개정판) — 배치 완료 fire를 받아 세션을 스폰한다.
 
-실행기는 `model`로 갈린다(task#348) — `/` 포함 model(예: `opencode/muse-spark-1.3-contributor-free`)은
-`opencode run -m <model> --auto`, 아니면 `~/.local/bin/claude -p --model <model>`(네이티브 절대경로, task#389).
+실행기는 `~/.local/bin/claude -p --model <model>`(네이티브 절대경로, task#389) 하나다. `/`가 든 model은 받지 않는다.
 fire마다 실행기를 `--version`으로 먼저 띄워 보고, 못 뜨면 큐 적재·스폰 전에 500과 사유를 응답한다.
+앱 창구 파일이나 앱 키가 없을 때도 같다.
 
 - POST /fire  헤더 Authorization: Bearer <COWORK_ROUTINE_FIRE_TOKEN>
     body {"text": "..."}                       → 즉시 1세션 논블로킹 스폰(기존 계약)
@@ -12,9 +12,10 @@ fire마다 실행기를 `--version`으로 먼저 띄워 보고, 못 뜨면 큐 �
 - 127.0.0.1:8787 바인드 (백엔드 컨테이너는 host.docker.internal:8787로 도달)
 - 프롬프트 = scripts/cowork-routine-prompt.md + 트리거 text → argv가 아니라 **stdin**으로 넘긴다
   (ps 노출 차단). claude -p는 positional prompt가 없으면 stdin에서 읽는다.
-- API 키는 프롬프트에 **싣지 않고** 자식 env `PORTFOLION_API_KEY`로 주입한다(task#349).
-  프롬프트는 `$PORTFOLION_API_KEY`만 참조한다 — OpenCode `run`이 bash 명령을 run.log에
-  에코하므로 프롬프트에 값이 있으면 그 값이 평문 로그로 샌다. run.log는 0600으로 생성.
+- 세션의 도구는 웹 2개(WebSearch·WebFetch)와 앱 창구 2개(scripts/cowork-api-tool.py, stdio MCP)뿐이다.
+  창구 설정은 런별 `mcp.json`(0600)으로 넘기고, 전량 모드면 그 청크의 종목만 저장하도록 `--tickers`를 준다.
+- API 키는 창구가 env 파일에서 직접 읽는다 — 프롬프트·argv·자식 환경·mcp.json에는 싣지 않는다.
+  자식 환경은 `_ENV_KEEP`에 있는 이름만 넘긴다. run.log는 0600으로 생성.
 - claude -p는 빈 스크래치 디렉터리에서 실행(레포 컨텍스트/편집 차단), 출력은 런별 로그 파일
   → workdir은 mkdtemp로 **원자 생성**한다. 리스너는 launchd 장수 단일 프로세스라 PID가 늘
   같아서, 초 단위 ts만으로는 같은 초 2회 fire가 cwd를 공유해 앞 run의 run.log를 truncate했다.
@@ -35,9 +36,10 @@ eco: `tickers` 없는 fire는 그대로 병행 스폰(중복 enrich 가능하나
 import json
 import os
 import queue
-import shutil
+import re
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -48,6 +50,7 @@ from zoneinfo import ZoneInfo
 
 REPO = Path(__file__).resolve().parent.parent
 PROMPT_FILE = REPO / "scripts" / "cowork-routine-prompt.md"
+GATE_FILE = REPO / "scripts" / "cowork-api-tool.py"  # 세션이 앱에 닿는 창구(stdio MCP)
 # 리스너는 실행 자리(~/runtime/portfolion/prod/scripts/)에서 돈다(배포 RUNTIME_FILES 가 복사).
 # 거기엔 backend/.env.docker 가 없으므로 그 심링크의 정본인 prod 실행 자리 .env 를 직접 읽는다.
 ENV_FILE = Path.home() / "runtime" / "portfolion" / "prod" / ".env"
@@ -68,6 +71,15 @@ _MAX_CHUNK = 50
 _PID_POLL = 5  # 이어받기 시 살아 있는 자식을 기다리며 확인하는 간격(초)
 CLAUDE_BIN = str(Path.home() / ".local" / "bin" / "claude")  # 네이티브 설치(npm 전역 아님)
 _PREFLIGHT_TIMEOUT = 15
+_WEB_TOOLS = "WebSearch,WebFetch"
+_GATE_TOOLS = "mcp__portfolion__api_get,mcp__portfolion__api_write"
+# 이 PC와 앱은 웹 도구로 열지 않는다 — 앱은 창구로만 닿는다.
+_WEB_DENY = ",".join(f"WebFetch(domain:{h})" for h in (
+    "localhost", "127.0.0.1", "host.docker.internal", "portfolion.taebro.com"))
+# 세션에 넘기는 환경 이름. HOME·USER·LOGNAME은 keychain 로그인에, PATH는 실행기에 필요하다.
+_ENV_KEEP = ("HOME", "USER", "LOGNAME", "PATH", "LANG", "TMPDIR", "SHELL", "CLAUDE_USAGE_DIR")
+# 창구(cowork-api-tool.py)의 `_TICKER`와 같아야 한다 — 창구는 형식 밖 티커를 받으면 뜨지 않는다.
+_TICKER = re.compile(r"[A-Za-z0-9][A-Za-z0-9.\-]{0,14}")
 # 시간 초과 세션을 정리할 때 SIGTERM 뒤 기다리는 시간(초) — 래퍼(claude-p)가 TERM 을 받고 진짜 claude 가 끝나기를 기다린 뒤
 # 사용량 기록 한 줄을 남기고 끝나는 데 쓴다. 넘기면 그룹에 SIGKILL.
 _KILL_GRACE = 10
@@ -98,47 +110,65 @@ def _claude_p():
     """공용 래퍼(taebro-infra bin/claude-p) 경로 — 실행 가능할 때만, 없으면 None. 경로 재정의: 환경 CLAUDE_P_WRAPPER(테스트·점검용).
 
     래퍼를 거치면 호출마다 모델별 $·토큰과 계정 세션·주간 %가 ~/runtime/claude-usage/calls-YYYY-MM.jsonl 에
-    꼬리표 `portfolion/cowork-fire`(`_runner_env`)와 함께 남는다(catalyst /usage). 래퍼는 인자·stdin 프롬프트·종료코드·표준 에러를 그대로 통과시킨다.
+    꼬리표 `portfolion/cowork-fire`(`_session_env`)와 함께 남는다(catalyst /usage). 래퍼는 인자·stdin 프롬프트·종료코드·표준 에러를 그대로 통과시킨다.
     """
     wrapper = os.environ.get("CLAUDE_P_WRAPPER") or str(Path.home() / "runtime" / "taebro-infra" / "bin" / "claude-p")
     return wrapper if os.access(wrapper, os.X_OK) else None
 
 
-def _runner_exe(model: str) -> str:
-    """실행기 **자체**의 경로 — 사전 점검(`_runner_problem`)이 `--version`으로 띄워 보는 대상.
-
-    claude 는 래퍼가 아니라 네이티브 절대경로다. 래퍼로 점검하면 점검마다 빈 기록 줄이 남고,
-    래퍼가 환경 없이 PATH 의 claude 를 집으면 깨진 npm claude(task#389)를 못 잡는다.
-    """
-    if "/" in model:
-        return shutil.which("opencode") or "/opt/homebrew/bin/opencode"
-    return CLAUDE_BIN
-
-
-def _runner_env(model: str) -> dict:
-    """실행기 환경에 더할 것 — claude 는 래퍼용 꼬리표와, 래퍼가 부를 진짜 claude 의 네이티브 절대경로.
+def _session_env() -> dict:
+    """세션 환경 — `_ENV_KEEP`에 있는 이름과, 래퍼용 꼬리표·진짜 claude 의 네이티브 절대경로만.
 
     래퍼는 진짜 claude 를 환경 CLAUDE_BIN 으로 찾는다. 안 주면 PATH(plist PATH 맨 앞이 fnm npm 전역)의 claude 를 집어
-    task#389 의 `Exec format error` 로 되돌아간다. OpenCode 는 건드리지 않는다.
+    task#389 의 `Exec format error` 로 되돌아간다.
     """
-    if "/" in model:
-        return {}
-    return {"CLAUDE_P_TAG": "portfolion/cowork-fire", "CLAUDE_BIN": CLAUDE_BIN}
+    return {**{k: os.environ[k] for k in _ENV_KEEP if k in os.environ},
+            "CLAUDE_P_TAG": "portfolion/cowork-fire", "CLAUDE_BIN": CLAUDE_BIN}
 
 
-def _runner_argv(model: str) -> list:
-    """model로 실행기를 가른다 — `/` 포함이면 OpenCode, 아니면 claude -p.
+def _runner_argv(model: str, mcp_config: str) -> list:
+    """세션 실행 인자 — 도구는 웹 2개와 앱 창구 2개뿐이다.
 
     claude는 PATH가 아니라 네이티브 설치의 **절대경로**로 띄운다(task#389,
     `test_runner_argv_claude_is_native_absolute_path`). plist PATH 맨 앞이 fnm npm 전역이라
     npm `claude-code`가 postinstall 없이 올라가자 shebang 없는 스크립트가 실행돼 전 회차가 죽었다.
-    공용 래퍼가 있으면 argv[0] 만 래퍼이고(진짜 절대경로는 `_runner_env` 의 CLAUDE_BIN 으로 건넨다), 없으면 지금과 같다.
+    공용 래퍼가 있으면 argv[0] 만 래퍼이고(진짜 절대경로는 `_session_env` 의 CLAUDE_BIN 으로 건넨다), 없으면 지금과 같다.
+
+    `--tools`가 있는 도구를 정하고 `--allowedTools`는 묻지 않고 쓰게 할 뿐이다. `--setting-sources project`는
+    이 PC의 사용자 설정이 도구나 허용을 더하지 못하게 한다(cwd가 빈 폴더라 project 설정은 없다).
     """
-    if "/" in model:
-        opencode = shutil.which("opencode") or "/opt/homebrew/bin/opencode"
-        return [opencode, "run", "-m", model, "--auto"]
     return [_claude_p() or CLAUDE_BIN, "-p", "--model", model,
-            "--allowedTools", "Bash,WebSearch,WebFetch,Read,Write"]
+            "--tools", _WEB_TOOLS, "--allowedTools", f"{_WEB_TOOLS},{_GATE_TOOLS}",
+            "--disallowedTools", _WEB_DENY,
+            "--strict-mcp-config", "--mcp-config", mcp_config, "--setting-sources", "project"]
+
+
+def _write_mcp_config(workdir, tickers) -> str:
+    """이 회차의 창구 설정(0600). 비밀 값은 없다 — 창구가 키를 읽을 파일의 자리만 적는다."""
+    args = [str(GATE_FILE), "--env-file", str(ENV_FILE)]
+    if tickers:
+        args += ["--tickers", ",".join(tickers)]
+    path = workdir / "mcp.json"
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+        json.dump({"mcpServers": {"portfolion": {"command": sys.executable, "args": args}}}, f)
+    return str(path)
+
+
+def _gate_problem():
+    """창구가 뜰 수 있는가 — 없으면 세션이 아무것도 저장하지 못한 채 정상 종료하므로 fire 시점에 거부한다."""
+    if not GATE_FILE.is_file():
+        return f"창구 파일이 없다 — {GATE_FILE}"
+    if not _env_value("COWORK_API_KEY"):
+        return f"{ENV_FILE}에 COWORK_API_KEY가 없다"
+    return None
+
+
+def _model_problem(model: str):
+    return f"쓸 수 없는 model이다 — {model[:100]!r}" if "/" in model else None
+
+
+def _is_ticker(value) -> bool:
+    return isinstance(value, str) and bool(_TICKER.fullmatch(value))
 
 
 def _runner_problem(argv0: str):
@@ -162,13 +192,7 @@ def _runner_problem(argv0: str):
 
 def _spawn_proc(text, model=DEFAULT_MODEL, tickers=None):
     """세션 하나를 띄우고 (proc, workdir)을 돌려준다. 호출측이 wait 여부를 정한다."""
-    api_key = _env_value("COWORK_API_KEY")
-    # 키 **값**은 프롬프트에 싣지 않는다 — env로만 자식에게 준다(task#349).
-    # OpenCode `run`은 실행한 bash 명령을 stdout에 에코하고 그것이 run.log에 남으므로,
-    # 프롬프트에 값이 있으면 그 값이 평문 로그가 된다(task#348 실측: 26청크 전부).
-    # 옛 자리표시자는 지우는 게 아니라 **변수 참조로** 바꾼다 — 그냥 지우면 세션이
-    # literal `{{COWORK_API_KEY}}`를 헤더로 보내 401이 된다(하위호환).
-    prompt = PROMPT_FILE.read_text().replace("{{COWORK_API_KEY}}", "$PORTFOLION_API_KEY")
+    prompt = PROMPT_FILE.read_text()
     if text:
         prompt += f"\n\n[트리거 지시]\n{text}\n"
     if tickers:
@@ -181,11 +205,10 @@ def _spawn_proc(text, model=DEFAULT_MODEL, tickers=None):
         os.open(workdir / "run.log", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w"
     )
     proc = subprocess.Popen(
-        _runner_argv(model),
+        _runner_argv(model, _write_mcp_config(workdir, tickers)),
         cwd=workdir, stdout=log, stderr=subprocess.STDOUT,
         stdin=subprocess.PIPE, start_new_session=True,
-        # 부모 환경 **위에** 얹는다 — 통째로 갈아끼우면 PATH가 사라져 실행기가 안 뜬다.
-        env={**os.environ, **_runner_env(model), "PORTFOLION_API_KEY": api_key},
+        env=_session_env(),
     )
     # 프롬프트 ~33KB < 파이프 버퍼 64KB → 논블로킹(claude를 기다리지 않는다).
     # ⚠️ 이 주석이 코드 경로를 가두고 있다 — 프롬프트가 커져 64KB를 넘으면 이 write가
@@ -249,11 +272,19 @@ def _load_resume_job():
     if not st:
         return None
     try:
-        return (st["text"], list(st["tickers"]), st["model"], int(st["chunk"]),
-                int(st["done"]), st.get("pid"))
+        job = (st["text"], list(st["tickers"]), st["model"], int(st["chunk"]),
+               int(st["done"]), st.get("pid"))
+        # fire와 같은 검사 — 종목을 빼면 done(완료 청크 수)이 어긋나므로 여기서는 회차째 거부한다.
+        problem = _model_problem(job[2]) or (
+            None if all(_is_ticker(t) for t in job[1]) else "티커 형식이 아닌 대상이 있다")
     except Exception as e:
         _log(f"상태 파일을 읽지 못해 이어받기 생략: {e}")
         return None
+    if problem:
+        _log(f"이어받기 생략: {problem}")
+        _clear_state()
+        return None
+    return job
 
 
 def _hit_limit(workdir) -> bool:
@@ -277,7 +308,7 @@ def _stop_group(proc, grace=_KILL_GRACE) -> None:
     자식은 `start_new_session=True`라 pgid == pid 이고, argv[0] 이 공용 래퍼(claude-p)라 직접 자식은 래퍼이고 진짜
     claude 는 그 아래다. Popen 의 kill 은 래퍼만 SIGKILL 해 진짜 claude 가 고아로 남아 계속 돌고(토큰 소모), 래퍼는 SIGKILL 을
     못 받아 그 호출의 사용량 기록도 남기지 못한다. 그룹 TERM 이면 래퍼가 신호를 자식에 전달하고 기록을 남기고 끝난다.
-    마지막 그룹 SIGKILL 은 직접 자식이 끝난 뒤에도 남은 손자(claude 가 띄운 Bash 도구 등)를 쓸어 낸다 — 그룹이 비었으면 무시.
+    마지막 그룹 SIGKILL 은 직접 자식이 끝난 뒤에도 남은 손자(claude 가 띄운 창구 등)를 쓸어 낸다 — 그룹이 비었으면 무시.
     macOS 는 좀비만 남은 그룹에 보내면 ESRCH 대신 EPERM 을 돌려주므로 둘 다 삼킨다. 끝에서 래퍼를 회수해(좀비 방지)
     돌아올 때는 정리가 끝나 있다.
     """
@@ -374,6 +405,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
+    def _fail(self, code: int, error: str) -> None:
+        out = json.dumps({"ok": False, "error": error}).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(out)
+
     def do_POST(self):
         if self.path != "/fire":
             self._reject(404); return
@@ -406,8 +444,12 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             pass
         raw = body.get("tickers")
-        if isinstance(raw, list):
-            tickers = [str(t) for t in raw]
+        if raw is not None:
+            raw = raw if isinstance(raw, list) else []
+            tickers = [t for t in raw if _is_ticker(t)]
+            dropped = [t for t in raw if not _is_ticker(t)]
+            if dropped:
+                _log(f"티커 형식이 아닌 대상 {len(dropped)}건 제외: {str(dropped)[:200]}")
         try:
             model = str(body.get("model") or DEFAULT_MODEL)
         except Exception:
@@ -417,16 +459,20 @@ class Handler(BaseHTTPRequestHandler):
             chunk = min(_MAX_CHUNK, max(1, int(body.get("chunk") or DEFAULT_CHUNK)))
         except Exception:
             pass
-        argv0 = _runner_exe(model)   # 점검 대상은 래퍼가 아니라 진짜 실행 파일(argv[0] 과 다를 수 있다)
-        problem = _runner_problem(argv0)
+        refusal = _model_problem(model)
+        # 대상을 정한 요청이 대상 없는 단일 회차로 넘어가면 안 된다.
+        if not refusal and tickers == []:
+            refusal = "쓸 수 있는 대상 종목이 없다"
+        if refusal:
+            _log(f"400 {refusal}")
+            self._fail(400, refusal); return
+        # 점검 대상은 래퍼가 아니라 진짜 실행 파일이다(argv[0] 과 다를 수 있다) — 래퍼로 점검하면 점검마다 빈 기록 줄이
+        # 남고, 래퍼가 환경 없이 PATH 의 claude 를 집으면 깨진 npm claude(task#389)를 못 잡는다.
+        problem = _runner_problem(CLAUDE_BIN)
+        problem = f"{CLAUDE_BIN}: {problem}" if problem else _gate_problem()
         if problem:
-            _log(f"실행기 사전 점검 실패 — {argv0}: {problem}")
-            out = json.dumps({"ok": False, "error": f"{argv0}: {problem}"}).encode()
-            self.send_response(500)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(out)
-            return
+            _log(f"사전 점검 실패 — {problem}")
+            self._fail(500, problem); return
         try:
             if tickers:
                 chunks = _enqueue_chunks(text, tickers, model, chunk)

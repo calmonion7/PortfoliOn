@@ -47,6 +47,7 @@ def test_add_stock_saves_to_holdings_and_stocks():
          patch("routers.portfolio.storage.save_stocks") as mock_save_stocks, \
          patch("routers.portfolio.storage.save_holdings") as mock_save_holdings, \
          patch("routers.portfolio.storage.get_schedule", return_value={}), \
+         patch("routers.portfolio.market_svc.resolve_name", return_value="Nvidia"), \
          patch("routers.portfolio.cache_svc.invalidate_portfolio_caches"), \
          patch("routers.portfolio._generate_with_consensus") as mock_generate, \
          patch("routers.portfolio.db_query", return_value=[]):
@@ -75,7 +76,11 @@ def test_add_duplicate_ticker_returns_400():
 
 
 def test_update_stock_updates_holdings_and_preserves_structured_analysis():
+<<<<<<< HEAD
     """관리자의 수정은 수량/평단을 갱신하고 name·competitors만 마스터에 반영하되,
+=======
+    """수정 시 수량/평단은 갱신하고 competitors만 마스터에 반영하되, 이름과
+>>>>>>> refs/pipeline/main
     구조화된 moat/growth_plan 등은 덮어쓰지 않고 보존해야 한다."""
     structured = [{
         "ticker": "NFLX", "name": "Netflix", "competitors": ["DIS"],
@@ -97,10 +102,15 @@ def test_update_stock_updates_holdings_and_preserves_structured_analysis():
     assert resp.status_code == 200
     # 보유 수량 갱신
     assert mock_save_holdings.call_args[0][1][0]["quantity"] == 20
+<<<<<<< HEAD
     # 편집 가능 필드만 갱신 (ticker, name, competitors)
     mock_update_meta.assert_called_once_with("NFLX", "Netflix Inc", ["DIS", "WBD"])
     # 관리자는 공용 이름을 그대로 본다 — 내 이름은 비운다
     mock_custom_name.assert_called_once_with("test-user-id", "NFLX", "")
+=======
+    # competitors만 갱신 — 빈 이름은 저장된 이름을 유지한다
+    mock_update_meta.assert_called_once_with("NFLX", "", ["DIS", "WBD"])
+>>>>>>> refs/pipeline/main
     # 구조화 분석을 덮어쓰는 save_stocks 경로는 호출되지 않아야 함
     mock_save_stocks.assert_not_called()
 
@@ -226,6 +236,7 @@ def test_add_stock_triggers_report_when_no_snapshot():
          patch("routers.portfolio.storage.save_stocks"), \
          patch("routers.portfolio.storage.save_holdings"), \
          patch("routers.portfolio.storage.get_schedule", return_value={}), \
+         patch("routers.portfolio.market_svc.resolve_name", return_value="Nvidia"), \
          patch("routers.portfolio.cache_svc.invalidate_portfolio_caches"), \
          patch("routers.portfolio.db_query", return_value=[]) as mock_query, \
          patch("routers.portfolio.report_generator.generate_report") as mock_gen:
@@ -251,6 +262,7 @@ def test_add_stock_skips_report_when_snapshot_exists():
          patch("routers.portfolio.storage.save_stocks"), \
          patch("routers.portfolio.storage.save_holdings"), \
          patch("routers.portfolio.storage.get_schedule", return_value={}), \
+         patch("routers.portfolio.market_svc.resolve_name", return_value="Nvidia"), \
          patch("routers.portfolio.cache_svc.invalidate_portfolio_caches"), \
          patch("routers.portfolio.db_query", return_value=[{"ticker": "TSLA", "date": "2026-05-01"}]), \
          patch("routers.portfolio.report_generator.generate_report") as mock_gen:

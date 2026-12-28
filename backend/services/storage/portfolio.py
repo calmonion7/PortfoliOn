@@ -66,9 +66,19 @@ def save_stocks(user_id: str, stocks: list[dict]) -> None:
                 ticker = s["ticker"].upper()
                 cur.execute(
                     """
+<<<<<<< HEAD
                     INSERT INTO tickers (ticker, name, market, exchange, competitors, moat, growth_plan, risks, recent_disclosures, is_etf)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (ticker) DO NOTHING
+=======
+                    INSERT INTO tickers (ticker, name, market, exchange, competitors, is_etf)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (ticker) DO UPDATE SET
+                        name=CASE WHEN EXCLUDED.name IS NULL OR EXCLUDED.name = EXCLUDED.ticker THEN tickers.name ELSE EXCLUDED.name END,
+                        market=EXCLUDED.market, exchange=EXCLUDED.exchange,
+                        competitors=CASE WHEN EXCLUDED.competitors = '[]'::jsonb THEN tickers.competitors ELSE EXCLUDED.competitors END,
+                        is_etf=tickers.is_etf OR EXCLUDED.is_etf
+>>>>>>> refs/pipeline/main
                     """,
                     (
                         ticker,
@@ -76,10 +86,6 @@ def save_stocks(user_id: str, stocks: list[dict]) -> None:
                         s.get("market") or "US",
                         s.get("exchange") or "",
                         json.dumps(s.get("competitors") or []),
-                        s.get("moat") or "",
-                        s.get("growth_plan") or "",
-                        s.get("risks") or "",
-                        s.get("recent_disclosures") or "",
                         s.get("security_type") == "ETF" or bool(s.get("is_etf")),
                     ),
                 )

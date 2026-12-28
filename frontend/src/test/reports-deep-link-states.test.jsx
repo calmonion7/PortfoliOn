@@ -95,8 +95,8 @@ describe('리포트 딥링크 — 추적 상태별 도착 (task#378, B83)', () =
     expect(modal.getAttribute('data-mode')).toBe('watchlist')
     expect(modal.getAttribute('data-ticker')).toBe('QCOM')
     expect(modal.getAttribute('data-market')).toBe('US')
-    // 회사명 칸이 required라 티커로 시드한다 — 백엔드 resolve_name이 「이름 == 티커」를 실명으로 바꾼다.
-    expect(modal.getAttribute('data-name')).toBe('QCOM')
+    // 회사명은 서버가 채우므로 시드하지 않는다.
+    expect(modal.getAttribute('data-name')).toBe('')
   })
 
   it('안내가 나타나면 화면 안으로 스크롤한다 (업체표 하단에서 넘어와도 보이게)', () => {
