@@ -1,0 +1,10 @@
+{
+  "name": "verify-portfolion",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "PortfoliOn 검증 스킬의 도구. 앱 의존성과 분리해 둔다.",
+  "devDependencies": {
+    "playwright": "1.64.1"
+  }
+}

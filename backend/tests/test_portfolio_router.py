@@ -38,12 +38,15 @@ def test_add_stock_saves_to_holdings_and_stocks():
          patch("routers.portfolio.storage.save_holdings") as mock_save_holdings, \
          patch("routers.portfolio.storage.get_schedule", return_value={}), \
          patch("routers.portfolio.cache_svc.invalidate_portfolio_caches"), \
+         patch("routers.portfolio._generate_with_consensus") as mock_generate, \
          patch("routers.portfolio.db_query", return_value=[]):
         resp = client.post("/api/portfolio", json={
             "ticker": "NVDA", "name": "Nvidia", "quantity": 5, "avg_cost": 200.0,
             "competitors": [], "moat": "", "growth_plan": ""
         })
     assert resp.status_code == 201
+    # 새 종목이면 리포트 만들기를 뒤에서 건다 — 진짜로 돌면 바깥 시세(야후)를 부른다
+    assert mock_generate.call_args[0][0]["ticker"] == "NVDA"
     saved_holdings = mock_save_holdings.call_args[0][1]
     assert saved_holdings[0]["ticker"] == "NVDA"
     assert saved_holdings[0]["quantity"] == 5
