@@ -160,6 +160,18 @@ def test_save_stocks_preserves_is_etf_on_conflict():
     assert "is_etf=tickers.is_etf OR EXCLUDED.is_etf" in sql
 
 
+def test_save_stocks_leaves_analysis_fields_untouched():
+    """종목 저장은 분석 필드를 쓰지 않는다 — 분석 작업(enrich_stock)만 쓴다."""
+    sql, params = _capture_save_stocks(
+        {"ticker": "AAPL", "name": "Apple", "market": "US", "moat": "해자", "growth_plan": "계획",
+         "risks": "위험", "recent_disclosures": "공시"}
+    )
+    for col in ("moat", "growth_plan", "risks", "recent_disclosures"):
+        assert col not in sql
+    assert not {"해자", "계획", "위험", "공시"} & set(params)
+    assert sql.count("%s") == len(params)
+
+
 # ── save_holdings / save_stocks: 종목명 ticker 클로버 방어 (stock-name-ticker-revert-fix) ──
 
 def _capture_save_holdings(holding: dict):

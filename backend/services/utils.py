@@ -7,6 +7,7 @@ from typing import Optional
 from zoneinfo import ZoneInfo
 
 TICKER_RE = re.compile(r"^[A-Za-z0-9.\-]{1,15}$")
+EXCHANGE_RE = re.compile(r"[A-Za-z]{0,10}")
 
 
 _KST = ZoneInfo("Asia/Seoul")
@@ -31,6 +32,16 @@ def now_kst():
 def is_valid_ticker(ticker: str) -> bool:
     """티커 형식 검증: strip·upper 후 영숫자+'.'/'-' 1~15자만 허용 (공백/잡문자/빈값/과길이 거부)."""
     return bool(TICKER_RE.match(ticker.strip().upper()))
+
+
+def clean_tickers(tickers: list[str]) -> list[str]:
+    """티커 형식인 것만 strip·upper해 남긴다 — 옛 자료가 섞여도 요청을 거부하지 않는다."""
+    return [t.strip().upper() for t in tickers if is_valid_ticker(t)]
+
+
+def clean_exchange(exchange: str) -> str:
+    """거래소 코드(영문 0~10자)가 아니면 빈 값."""
+    return exchange if EXCHANGE_RE.fullmatch(exchange) else ""
 
 
 def find_ticker_index(items: list, ticker: str, key: str = "ticker") -> Optional[int]:
