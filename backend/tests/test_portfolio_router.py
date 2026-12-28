@@ -75,7 +75,7 @@ def test_add_duplicate_ticker_returns_400():
 
 
 def test_update_stock_updates_holdings_and_preserves_structured_analysis():
-    """수정 시 수량/평단은 갱신하고 name·competitors만 마스터에 반영하되,
+    """관리자의 수정은 수량/평단을 갱신하고 name·competitors만 마스터에 반영하되,
     구조화된 moat/growth_plan 등은 덮어쓰지 않고 보존해야 한다."""
     structured = [{
         "ticker": "NFLX", "name": "Netflix", "competitors": ["DIS"],
@@ -83,9 +83,11 @@ def test_update_stock_updates_holdings_and_preserves_structured_analysis():
         "growth_plan": {"initiatives": []},
     }]
     with patch("routers.portfolio.storage.get_holdings", return_value=list(SAMPLE_HOLDINGS)), \
+         patch("routers.portfolio.is_admin", return_value=True), \
          patch("routers.portfolio.storage.get_stocks", return_value=structured), \
          patch("routers.portfolio.storage.save_holdings") as mock_save_holdings, \
          patch("routers.portfolio.storage.update_ticker_meta") as mock_update_meta, \
+         patch("routers.portfolio.storage.set_custom_name") as mock_custom_name, \
          patch("routers.portfolio.storage.save_stocks") as mock_save_stocks, \
          patch("routers.portfolio.cache_svc.invalidate_portfolio_caches"):
         resp = client.put("/api/portfolio/NFLX", json={
@@ -97,8 +99,49 @@ def test_update_stock_updates_holdings_and_preserves_structured_analysis():
     assert mock_save_holdings.call_args[0][1][0]["quantity"] == 20
     # 편집 가능 필드만 갱신 (ticker, name, competitors)
     mock_update_meta.assert_called_once_with("NFLX", "Netflix Inc", ["DIS", "WBD"])
+    # 관리자는 공용 이름을 그대로 본다 — 내 이름은 비운다
+    mock_custom_name.assert_called_once_with("test-user-id", "NFLX", "")
     # 구조화 분석을 덮어쓰는 save_stocks 경로는 호출되지 않아야 함
     mock_save_stocks.assert_not_called()
+
+
+def test_update_stock_by_user_saves_own_values_and_keeps_shared_info():
+    """보통 사용자의 수정은 내 이름과 수량·평단·목표가·손절가만 바꾸고, 응답의 공용 값은 저장된 값이다."""
+    holding = {**SAMPLE_HOLDINGS[0], "market": "KR", "exchange": "KQ"}
+    mine = [{"ticker": "NFLX", "name": "내 이름", "competitors": ["DIS"], "market": "KR", "exchange": "KQ"}]
+    with patch("routers.portfolio.storage.get_holdings", return_value=[holding]), \
+         patch("routers.portfolio.is_admin", return_value=False), \
+         patch("routers.portfolio.storage.get_stocks", return_value=mine), \
+         patch("routers.portfolio.storage.save_holdings") as mock_save_holdings, \
+         patch("routers.portfolio.storage.update_ticker_meta") as mock_update_meta, \
+         patch("routers.portfolio.storage.set_custom_name") as mock_custom_name, \
+         patch("routers.portfolio.cache_svc.invalidate_portfolio_caches") as mock_invalidate:
+        resp = client.put("/api/portfolio/nflx", json={
+            "ticker": "NFLX", "name": "내 이름", "quantity": 20, "avg_cost": 90.0,
+            "target_price": 120.0, "stop_price": 70.0,
+            "competitors": ["ZZOTHER"], "market": "US", "exchange": "NYSE"
+        })
+    assert resp.status_code == 200
+    mock_update_meta.assert_not_called()
+    mock_custom_name.assert_called_once_with("test-user-id", "nflx", "내 이름")
+    saved = {"ticker": "NFLX", "quantity": 20, "avg_cost": 90.0, "target_price": 120.0, "stop_price": 70.0,
+             "market": "KR", "exchange": "KQ"}
+    mock_save_holdings.assert_called_once_with("test-user-id", [saved])
+    assert resp.json() == {**saved, "name": "내 이름", "competitors": ["DIS"]}
+    mock_invalidate.assert_called_once_with("test-user-id")
+
+
+def test_update_stock_not_in_holdings_returns_404():
+    with patch("routers.portfolio.storage.get_holdings", return_value=[]), \
+         patch("routers.portfolio.storage.save_holdings") as mock_save_holdings, \
+         patch("routers.portfolio.storage.update_ticker_meta") as mock_update_meta, \
+         patch("routers.portfolio.storage.set_custom_name") as mock_custom_name:
+        resp = client.put("/api/portfolio/NFLX", json={
+            "ticker": "NFLX", "name": "내 이름", "quantity": 20, "avg_cost": 90.0
+        })
+    assert resp.status_code == 404
+    for m in (mock_save_holdings, mock_update_meta, mock_custom_name):
+        m.assert_not_called()
 
 
 def test_delete_stock_removes_from_holdings_and_adds_to_watchlist():

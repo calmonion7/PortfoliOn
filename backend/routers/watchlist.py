@@ -132,15 +132,19 @@ def update_watchlist_stock(ticker: str, stock: WatchlistStock, user_id: str = De
     if ticker.upper() not in [t.upper() for t in watchlist]:
         raise errors.not_found(ticker, "watchlist")
 
-    stocks = storage.get_stocks(user_id)
-    if ticker_exists_in(stocks, ticker):
+    if is_admin(user_id):
         # 편집 가능 필드(name, competitors)만 갱신 — 구조화 분석(moat/growth_plan 등)은 보존
         storage.update_ticker_meta(ticker, stock.name, stock.competitors)
+        storage.set_custom_name(user_id, ticker, "")
+    else:
+        # 보통 사용자는 내 이름만 바꾼다 — 공용 정보(competitors·market·exchange)는 저장된 값 그대로
+        storage.set_custom_name(user_id, ticker, stock.name)
 
     cache_svc.invalidate_portfolio_caches(user_id)
-    return {"ticker": ticker.upper(), "name": stock.name,
-            "competitors": stock.competitors,
-            "market": stock.market, "exchange": stock.exchange}
+    saved = find_ticker(storage.get_stocks(user_id), ticker)
+    return {"ticker": ticker.upper(), "name": saved["name"],
+            "competitors": saved["competitors"],
+            "market": saved["market"], "exchange": saved["exchange"]}
 
 
 @router.delete("/{ticker}")
