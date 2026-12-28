@@ -95,7 +95,7 @@ def _verify_state(state: str) -> bool:
         return False
     nonce, sig = parts
     expected = hmac.new(_hmac_secret(), nonce.encode(), hashlib.sha256).hexdigest()[:20]
-    return hmac.compare_digest(sig, expected)
+    return hmac.compare_digest(sig.encode(), expected.encode())  # 문자열로 비교하면 비ASCII에서 TypeError
 
 
 class LoginRequest(BaseModel):
@@ -215,6 +215,26 @@ def _no_cache_redirect(url: str) -> RedirectResponse:
     return r
 
 
+# 소셜 로그인은 시작한 브라우저에서 끝낸다 — 시작할 때 state를 쿠키에도 심고 콜백에서 맞춰 본다.
+_STATE_COOKIE = "oauth_state"
+_STATE_COOKIE_PATH = "/api/auth/oauth"
+
+
+def _start_redirect(url: str, state: str) -> RedirectResponse:
+    r = _no_cache_redirect(url)
+    r.set_cookie(
+        _STATE_COOKIE, state, max_age=600, path=_STATE_COOKIE_PATH,
+        # nginx가 X-Forwarded-Proto를 http로 넘겨 request.url.scheme으로는 알 수 없다.
+        secure=os.environ["FRONTEND_URL"].startswith("https://"), httponly=True, samesite="lax",
+    )
+    return r
+
+
+def _state_ok(request: Request, state: str) -> bool:
+    cookie = request.cookies.get(_STATE_COOKIE, "")
+    return _verify_state(state) and hmac.compare_digest(cookie.encode(), state.encode())
+
+
 @router.get("/oauth/google")
 async def oauth_google(request: Request):
     state = _make_state()
@@ -226,7 +246,7 @@ async def oauth_google(request: Request):
         "scope": "openid email profile",
         "state": state,
     })
-    return _no_cache_redirect(f"https://accounts.google.com/o/oauth2/v2/auth?{params}")
+    return _start_redirect(f"https://accounts.google.com/o/oauth2/v2/auth?{params}", state)
 
 
 @router.get("/oauth/google/callback")
@@ -235,8 +255,10 @@ async def oauth_google_callback(request: Request):
         frontend = os.environ.get("FRONTEND_URL", "")
         return _no_cache_redirect(f"{frontend}/?error=oauth_denied")
     state = request.query_params.get("state", "")
-    if not _verify_state(state):
-        raise HTTPException(status_code=400, detail="Invalid state")
+    if not _state_ok(request, state):
+        # 쿠키는 지우지 않는다 — 이 브라우저에서 진행 중인 다른 로그인이 쓰고 있을 수 있다.
+        frontend = os.environ.get("FRONTEND_URL", "")
+        return _no_cache_redirect(f"{frontend}/?error=oauth_failed")
     code = request.query_params.get("code")
     redirect_uri = os.environ["FRONTEND_URL"] + "/api/auth/oauth/google/callback"
     async with httpx.AsyncClient() as client:
@@ -278,7 +300,7 @@ async def oauth_github(request: Request):
         "scope": "user:email",
         "state": state,
     })
-    return _no_cache_redirect(f"https://github.com/login/oauth/authorize?{params}")
+    return _start_redirect(f"https://github.com/login/oauth/authorize?{params}", state)
 
 
 @router.get("/oauth/github/callback")
@@ -289,8 +311,10 @@ async def oauth_github_callback(request: Request):
         frontend = os.environ.get("FRONTEND_URL", "")
         return _no_cache_redirect(f"{frontend}/?error=oauth_denied")
     state = request.query_params.get("state", "")
-    if not _verify_state(state):
-        raise HTTPException(status_code=400, detail="Invalid state")
+    if not _state_ok(request, state):
+        # 쿠키는 지우지 않는다 — 이 브라우저에서 진행 중인 다른 로그인이 쓰고 있을 수 있다.
+        frontend = os.environ.get("FRONTEND_URL", "")
+        return _no_cache_redirect(f"{frontend}/?error=oauth_failed")
     code = request.query_params.get("code")
     redirect_uri = os.environ["FRONTEND_URL"] + "/api/auth/oauth/github/callback"
     async with httpx.AsyncClient() as client:

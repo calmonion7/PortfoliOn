@@ -62,6 +62,15 @@ def _valid_state() -> str:
     return auth_mod._make_state()
 
 
+def _callback(query: str):
+    """유효한 state와, 시작할 때 심은 것과 같은 쿠키를 함께 보낸다."""
+    state = _valid_state()
+    return client.get(
+        f"/api/auth/oauth/github/callback?{query}&state={state}",
+        headers={"Cookie": f"oauth_state={state}"},
+    )
+
+
 def test_github_callback_denied_without_state_redirects_oauth_denied():
     """error 파라미터는 state 검증보다 *먼저* 판정된다 (구글 콜백과 같은 순서).
 
@@ -78,9 +87,7 @@ def test_github_callback_denied_does_not_attempt_token_exchange():
     """거절 콜백은 토큰교환에 아예 닿지 않는다 (state가 유효해도)."""
     fake = _FakeClient()
     with patch("routers.auth.httpx.AsyncClient", return_value=fake):
-        resp = client.get(
-            f"/api/auth/oauth/github/callback?error=access_denied&state={_valid_state()}"
-        )
+        resp = _callback("error=access_denied")
     assert resp.status_code in (302, 307)
     assert resp.headers["location"] == f"{FRONTEND}/?error=oauth_denied"
     assert fake.posts == [], "거절 콜백에서 토큰교환을 시도했다"
@@ -91,9 +98,7 @@ def test_github_callback_without_access_token_redirects_oauth_failed():
     """토큰교환 응답에 access_token이 없으면 프로필 조회로 진행하지 않고 oauth_failed."""
     fake = _FakeClient({"error": "bad_verification_code"})
     with patch("routers.auth.httpx.AsyncClient", return_value=fake):
-        resp = client.get(
-            f"/api/auth/oauth/github/callback?code=xyz&state={_valid_state()}"
-        )
+        resp = _callback("code=xyz")
     assert resp.status_code in (302, 307)
     assert resp.headers["location"] == f"{FRONTEND}/?error=oauth_failed"
     assert "no-store" in resp.headers["cache-control"]
@@ -150,7 +155,7 @@ def upsert_spy():
 
 def _github_cb(fake):
     with patch("routers.auth.httpx.AsyncClient", return_value=fake):
-        return client.get(f"/api/auth/oauth/github/callback?code=xyz&state={_valid_state()}")
+        return _callback("code=xyz")
 
 
 def test_github_callback_profile_error_body_redirects_oauth_failed(upsert_spy):
