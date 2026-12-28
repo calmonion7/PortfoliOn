@@ -76,11 +76,7 @@ def test_add_duplicate_ticker_returns_400():
 
 
 def test_update_stock_updates_holdings_and_preserves_structured_analysis():
-<<<<<<< HEAD
     """관리자의 수정은 수량/평단을 갱신하고 name·competitors만 마스터에 반영하되,
-=======
-    """수정 시 수량/평단은 갱신하고 competitors만 마스터에 반영하되, 이름과
->>>>>>> refs/pipeline/main
     구조화된 moat/growth_plan 등은 덮어쓰지 않고 보존해야 한다."""
     structured = [{
         "ticker": "NFLX", "name": "Netflix", "competitors": ["DIS"],
@@ -102,15 +98,10 @@ def test_update_stock_updates_holdings_and_preserves_structured_analysis():
     assert resp.status_code == 200
     # 보유 수량 갱신
     assert mock_save_holdings.call_args[0][1][0]["quantity"] == 20
-<<<<<<< HEAD
     # 편집 가능 필드만 갱신 (ticker, name, competitors)
     mock_update_meta.assert_called_once_with("NFLX", "Netflix Inc", ["DIS", "WBD"])
     # 관리자는 공용 이름을 그대로 본다 — 내 이름은 비운다
     mock_custom_name.assert_called_once_with("test-user-id", "NFLX", "")
-=======
-    # competitors만 갱신 — 빈 이름은 저장된 이름을 유지한다
-    mock_update_meta.assert_called_once_with("NFLX", "", ["DIS", "WBD"])
->>>>>>> refs/pipeline/main
     # 구조화 분석을 덮어쓰는 save_stocks 경로는 호출되지 않아야 함
     mock_save_stocks.assert_not_called()
 
@@ -179,9 +170,23 @@ def test_update_stock_by_user_with_empty_name_clears_own_name():
     mock_custom_name.assert_called_once_with("test-user-id", "NFLX", "")
 
 
-def test_add_stock_requires_name():
-    resp = client.post("/api/portfolio", json={"ticker": "NVDA", "quantity": 5, "avg_cost": 200.0})
-    assert resp.status_code == 422
+def test_add_stock_without_name_shows_shared_name():
+    """이름 없이 추가하면 내 이름을 정하지 않은 것이다 — 공용 이름이 보인다."""
+    with patch("routers.portfolio.storage.get_shared_stock", return_value=_shared("NVDA", "Nvidia")), \
+         patch("routers.portfolio.storage.set_custom_name") as mock_custom_name, \
+         patch("routers.portfolio.is_admin", return_value=False), \
+         patch("routers.portfolio.storage.get_holdings", return_value=[]), \
+         patch("routers.portfolio.storage.get_stocks", side_effect=[[], [_shared("NVDA", "Nvidia")]]), \
+         patch("routers.portfolio.storage.save_stocks"), \
+         patch("routers.portfolio.storage.save_holdings"), \
+         patch("routers.portfolio.storage.expected_report_date", return_value="2026-01-02"), \
+         patch("routers.portfolio.market_svc.get_quote", return_value={}), \
+         patch("routers.portfolio.cache_svc.invalidate_portfolio_caches"), \
+         patch("routers.portfolio.db_query", return_value=[{"?column?": 1}]):
+        resp = client.post("/api/portfolio", json={"ticker": "NVDA", "quantity": 5, "avg_cost": 200.0})
+    assert resp.status_code == 201
+    assert resp.json()["name"] == "Nvidia"
+    mock_custom_name.assert_called_once_with("test-user-id", "NVDA", "")
 
 
 def test_update_stock_not_in_holdings_returns_404():

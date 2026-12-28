@@ -37,8 +37,8 @@ RESPONSES = {
     }, "last_scheduled_date": {"US": "2026-01-02"}},
     "/api/report/ZZCHECK/2026-01-02": {
         "ticker": "ZZCHECK", "date": "2026-01-02", "enriched_at": None,
-        "summary": {"ticker": "ZZCHECK", "name": MEMO, "moat": MEMO, "growth_plan": MEMO, "exchange": MEMO,
-                    "market": MEMO, "price": 10.5, "risks": "환율", "competitors_data": COMPETITORS}},
+        "summary": {"ticker": "ZZCHECK", "name": MEMO, "shared_name": MEMO, "moat": MEMO, "growth_plan": MEMO,
+                    "exchange": MEMO, "market": MEMO, "price": 10.5, "risks": "환율", "competitors_data": COMPETITORS}},
     "/api/analyst-reports": {"reports": [{"ticker": "ZZCHECK", "published_date": "2026-01-02",
                                           "title": "한줄 논지", "name": MEMO, "market": MEMO, "format": 2}]},
     "/api/analyst-reports/ZZCHECK": {"ticker": "ZZCHECK", "reports": [

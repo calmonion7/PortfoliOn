@@ -6,11 +6,7 @@ from typing import List, Optional, Dict, Annotated, Literal
 from services import storage, errors, report_generator, consensus_pipeline as _pipeline
 from services import cache as cache_svc, market as market_svc, kr_sector_service
 from services import dividends as dividends_svc
-<<<<<<< HEAD
-from services.utils import find_ticker, find_ticker_index, ticker_exists_in, infer_market, is_valid_ticker, sanitize
-=======
-from services.utils import find_ticker, find_ticker_index, ticker_exists_in, is_valid_ticker, clean_tickers, clean_exchange, sanitize
->>>>>>> refs/pipeline/main
+from services.utils import find_ticker, find_ticker_index, ticker_exists_in, infer_market, is_valid_ticker, clean_tickers, clean_exchange, sanitize
 from services.market import _norm_sector
 from services.db import query as db_query
 from services.rebalance import compute_rebalance
@@ -42,17 +38,13 @@ class Stock(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
 
     ticker: str
-    name: str = ""  # 받기만 하고 저장하지 않는다 — 이름은 시세 제공처의 공식 이름을 쓴다
+    name: str = ""  # 내 화면에 보일 이름. 비우면 공용 이름을 따른다
     quantity: float
     avg_cost: float
     target_price: Optional[float] = None
     stop_price: Optional[float] = None
     competitors: List[str] = []
-<<<<<<< HEAD
-    market: str = "US"
-=======
     market: Literal["US", "KR"] = "US"
->>>>>>> refs/pipeline/main
     exchange: str = ""
     security_type: str = "EQUITY"
 
@@ -252,9 +244,6 @@ def add_stock(stock: Stock, background_tasks: BackgroundTasks, user_id: str = De
     if ticker_exists_in(holdings, stock.ticker):
         raise errors.already_exists(stock.ticker)
 
-    # 공용 이름이라 요청의 name은 쓰지 않고 시세 제공처 이름만 쓴다(없으면 저장된 이름, 그것도 없으면 티커)
-    name = market_svc.resolve_name(stock.ticker, stock.market, stock.exchange, "", quote=quote)
-
     stocks = storage.get_stocks(user_id)
     if not ticker_exists_in(stocks, stock.ticker):
         admin = is_admin(user_id)
@@ -262,15 +251,7 @@ def add_stock(stock: Stock, background_tasks: BackgroundTasks, user_id: str = De
         name = shared["name"] if shared else market_svc.resolve_name(
             stock.ticker, market, exchange, stock.name if admin else "", quote=quote)
         storage.save_stocks(user_id, [{
-<<<<<<< HEAD
             "ticker": stock.ticker, "name": name, "market": market, "exchange": exchange,
-=======
-            "ticker": stock.ticker.upper(),
-            "name": name,
-            "competitors": stock.competitors,
-            "market": stock.market,
-            "exchange": stock.exchange,
->>>>>>> refs/pipeline/main
             "security_type": stock.security_type,
         }])
         if not admin:
@@ -291,49 +272,23 @@ def add_stock(stock: Stock, background_tasks: BackgroundTasks, user_id: str = De
     storage.save_holdings(user_id, holdings)
     cache_svc.invalidate_portfolio_caches(user_id)
 
-<<<<<<< HEAD
     # 리포트와 응답은 저장된 공용 정보로 만든다 — 요청 본문 값을 넘기지 않는다
     shared = storage.get_shared_stock(stock.ticker)
     target_date = storage.expected_report_date(shared["market"])
-=======
-    # 스냅샷은 모두가 함께 본다 — 요청이 아니라 저장된 공용 행(분석·경쟁사)으로 만든다
-    stored = find_ticker(storage.get_stocks(user_id), stock.ticker) or {"competitors": stock.competitors}
-    if name == stock.ticker:  # 이번 조회가 이름을 못 찾았다
-        name = stored.get("name") or name
-
-    target_date = storage.expected_report_date(stock.market)
->>>>>>> refs/pipeline/main
     existing = db_query(
         "SELECT 1 FROM snapshots WHERE ticker = %s AND date = %s LIMIT 1",
         (stock.ticker.upper(), target_date),
     )
     if not existing:
-<<<<<<< HEAD
         stock_dict = {**shared, "_target_date": target_date}
         if shared["is_etf"]:
-=======
-        stock_dict = {
-            **stored,
-            "ticker": stock.ticker.upper(),
-            "name": name,
-            "market": stock.market,
-            "exchange": stock.exchange,
-            "security_type": stock.security_type,
-            "_target_date": target_date,
-        }
-        if stock.security_type == "ETF":
->>>>>>> refs/pipeline/main
             background_tasks.add_task(_generate_etf_report, stock_dict)
         else:
             background_tasks.add_task(_generate_with_consensus, stock_dict)
 
-<<<<<<< HEAD
     my_name = (find_ticker(storage.get_stocks(user_id), stock.ticker) or shared)["name"]
     return {**new_holding, "name": my_name, "competitors": shared["competitors"],
             "moat": shared["moat"], "growth_plan": shared["growth_plan"],
-=======
-    return {**new_holding, "name": name, "competitors": stock.competitors,
->>>>>>> refs/pipeline/main
             "report_queued": not bool(existing)}
 
 
@@ -355,7 +310,6 @@ def update_stock(ticker: str, stock: StockUpdate, user_id: str = Depends(get_cur
     }
     storage.save_holdings(user_id, holdings)
 
-<<<<<<< HEAD
     if is_admin(user_id):
         # 편집 가능 필드(name, competitors)만 갱신 — 구조화 분석(moat/growth_plan 등)은 보존
         storage.update_ticker_meta(ticker, stock.name or "", stock.competitors)
@@ -367,16 +321,6 @@ def update_stock(ticker: str, stock: StockUpdate, user_id: str = Depends(get_cur
     cache_svc.invalidate_portfolio_caches(user_id)
     saved = find_ticker(storage.get_stocks(user_id), ticker)
     return {**holdings[h_idx], "name": saved["name"], "competitors": saved["competitors"]}
-=======
-    stocks = storage.get_stocks(user_id)
-    if ticker_exists_in(stocks, ticker):
-        # competitors만 갱신 — 이름(빈 값이면 유지)과 구조화 분석(moat/growth_plan 등)은 보존
-        storage.update_ticker_meta(ticker, "", stock.competitors)
-
-    cache_svc.invalidate_portfolio_caches(user_id)
-    name = (find_ticker(stocks, ticker) or {}).get("name") or ticker.upper()
-    return {**holdings[h_idx], "name": name, "competitors": stock.competitors}
->>>>>>> refs/pipeline/main
 
 
 @router.delete("/{ticker}")

@@ -7,11 +7,8 @@ from typing import Optional
 from zoneinfo import ZoneInfo
 
 TICKER_RE = re.compile(r"^[A-Za-z0-9.\-]{1,15}$")
-<<<<<<< HEAD
 _KR_TICKER_RE = re.compile(r"^\d[0-9A-Z]{5}$")
-=======
 EXCHANGE_RE = re.compile(r"[A-Za-z]{0,10}")
->>>>>>> refs/pipeline/main
 
 
 _KST = ZoneInfo("Asia/Seoul")
@@ -38,11 +35,11 @@ def is_valid_ticker(ticker: str) -> bool:
     return bool(TICKER_RE.match(ticker.strip().upper()))
 
 
-<<<<<<< HEAD
 def infer_market(ticker: str) -> str:
     """종목코드 모양으로 시장을 정한다: 숫자로 시작하는 6자리(005930·0126Z0)는 KR, 나머지는 US."""
     return "KR" if _KR_TICKER_RE.match(ticker.strip().upper()) else "US"
-=======
+
+
 def clean_tickers(tickers: list[str]) -> list[str]:
     """티커 형식인 것만 strip·upper해 남긴다 — 옛 자료가 섞여도 요청을 거부하지 않는다."""
     return [t.strip().upper() for t in tickers if is_valid_ticker(t)]
@@ -51,7 +48,6 @@ def clean_tickers(tickers: list[str]) -> list[str]:
 def clean_exchange(exchange: str) -> str:
     """거래소 코드(영문 0~10자)가 아니면 빈 값."""
     return exchange if EXCHANGE_RE.fullmatch(exchange) else ""
->>>>>>> refs/pipeline/main
 
 
 def find_ticker_index(items: list, ticker: str, key: str = "ticker") -> Optional[int]:

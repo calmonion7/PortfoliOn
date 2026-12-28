@@ -86,11 +86,7 @@ def test_add_duplicate_in_watchlist_returns_400():
 
 
 def test_update_watchlist_stock_preserves_structured_analysis():
-<<<<<<< HEAD
     """관리자의 관심종목 수정도 name·competitors만 갱신하고 구조화 분석은 보존해야 한다."""
-=======
-    """관심종목 수정도 competitors만 갱신하고 이름과 구조화 분석은 보존해야 한다."""
->>>>>>> refs/pipeline/main
     with patch("routers.watchlist.storage.get_watchlist_tickers", return_value=["NVDA"]), \
          patch("routers.watchlist.is_admin", return_value=True), \
          patch("routers.watchlist.storage.get_stocks", return_value=[
@@ -105,13 +101,9 @@ def test_update_watchlist_stock_preserves_structured_analysis():
             "ticker": "NVDA", "name": "NVIDIA Corp", "competitors": ["AMD"]
         })
     assert resp.status_code == 200
-<<<<<<< HEAD
     mock_update_meta.assert_called_once_with("NVDA", "NVIDIA Corp", ["AMD"])
     # 관리자는 공용 이름을 그대로 본다 — 내 이름은 비운다
     mock_custom_name.assert_called_once_with("test-user-id", "NVDA", "")
-=======
-    mock_update_meta.assert_called_once_with("NVDA", "", ["AMD"])
->>>>>>> refs/pipeline/main
     mock_save_stocks.assert_not_called()
 
 
@@ -167,9 +159,24 @@ def test_update_watchlist_stock_by_user_with_empty_name_clears_own_name():
     mock_custom_name.assert_called_once_with("test-user-id", "NVDA", "")
 
 
-def test_add_watchlist_stock_requires_name():
-    resp = client.post("/api/watchlist", json={"ticker": "TSLA"})
-    assert resp.status_code == 422
+def test_add_watchlist_stock_without_name_shows_shared_name():
+    """이름 없이 추가하면 내 이름을 정하지 않은 것이다 — 공용 이름이 보인다."""
+    with patch("routers.watchlist.storage.get_shared_stock", return_value=_shared("TSLA", "Tesla")), \
+         patch("routers.watchlist.storage.set_custom_name") as mock_custom_name, \
+         patch("routers.watchlist.is_admin", return_value=False), \
+         patch("routers.watchlist.storage.get_holdings", return_value=[]), \
+         patch("routers.watchlist.storage.get_watchlist_tickers", return_value=[]), \
+         patch("routers.watchlist.storage.get_stocks", side_effect=[[], [_shared("TSLA", "Tesla")]]), \
+         patch("routers.watchlist.storage.save_stocks"), \
+         patch("routers.watchlist.storage.save_watchlist_tickers"), \
+         patch("routers.watchlist.storage.expected_report_date", return_value="2026-01-02"), \
+         patch("routers.watchlist.market_svc.get_quote", return_value={}), \
+         patch("routers.watchlist.cache_svc.invalidate_portfolio_caches"), \
+         patch("routers.watchlist.db_query", return_value=[{"?column?": 1}]):
+        resp = client.post("/api/watchlist", json={"ticker": "TSLA"})
+    assert resp.status_code == 201
+    assert resp.json()["name"] == "Tesla"
+    mock_custom_name.assert_called_once_with("test-user-id", "TSLA", "")
 
 
 def test_update_not_in_watchlist_returns_404():

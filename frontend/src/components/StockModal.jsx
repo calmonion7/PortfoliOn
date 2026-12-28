@@ -152,7 +152,7 @@ export default function StockModal({ stock, onSave, onClose, mode = 'holding', p
           {/* 회사명 */}
           <div className="form-field">
             <label>회사명</label>
-            <input type="text" value={form.name} readOnly placeholder="저장하면 자동으로 채워집니다" style={INPUT_STYLE} />
+            <input type="text" value={form.name} onChange={set('name')} placeholder="저장하면 자동으로 채워집니다" style={INPUT_STYLE} />
           </div>
 
           {/* 보유 전용 필드 */}

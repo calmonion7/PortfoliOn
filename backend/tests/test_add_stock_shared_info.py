@@ -145,6 +145,12 @@ def test_add_checks_delisting_by_shared_market(add):
     r.save.assert_not_called()
 
 
+def test_add_existing_us_stock_needs_no_quote(add):
+    r = add(OTHER, shared={**SHARED, "market": "US", "exchange": ""})
+    assert r.resp.status_code == 201
+    r.get_quote.assert_not_called()
+
+
 def test_admin_names_new_stock(add):
     r = add({**OTHER, "ticker": "ZZNEW"}, admin=True, quote={"name": "시세 이름"})
     assert r.save.call_args[0][1][0]["name"] == "내 이름"

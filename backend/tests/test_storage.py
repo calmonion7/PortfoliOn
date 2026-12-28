@@ -161,10 +161,6 @@ def test_save_stocks_keeps_existing_shared_row():
     assert "DO UPDATE" not in sql
 
 
-<<<<<<< HEAD
-def test_save_holdings_writes_only_user_stocks():
-    """보유 저장은 내 목록만 바꾼다 — 추가·수정·보유 해제 어느 갈래에서도 tickers에 쓰지 않는다."""
-=======
 def test_save_stocks_leaves_analysis_fields_untouched():
     """종목 저장은 분석 필드를 쓰지 않는다 — 분석 작업(enrich_stock)만 쓴다."""
     sql, params = _capture_save_stocks(
@@ -177,19 +173,8 @@ def test_save_stocks_leaves_analysis_fields_untouched():
     assert sql.count("%s") == len(params)
 
 
-def test_save_stocks_keeps_stored_competitors_when_list_is_empty():
-    """경쟁사 목록 없이 추가하면 저장된 공용 목록을 유지한다."""
-    sql, params = _capture_save_stocks({"ticker": "AAPL", "name": "Apple", "market": "US", "competitors": []})
-    assert "[]" in params
-    assert ("competitors=CASE WHEN EXCLUDED.competitors = '[]'::jsonb "
-            "THEN tickers.competitors ELSE EXCLUDED.competitors END") in sql
-
-
-# ── save_holdings / save_stocks: 종목명 ticker 클로버 방어 (stock-name-ticker-revert-fix) ──
-
-def _capture_save_holdings(holding: dict):
-    """save_holdings 실행 중 tickers INSERT의 (sql, params)를 캡처해 반환."""
->>>>>>> refs/pipeline/main
+def test_save_holdings_writes_only_user_stocks():
+    """보유 저장은 내 목록만 바꾼다 — 추가·수정·보유 해제 어느 갈래에서도 tickers에 쓰지 않는다."""
     from services import storage
     mock_cur = MagicMock()
     mock_cur.fetchall.return_value = [("ZZOLD",)]
