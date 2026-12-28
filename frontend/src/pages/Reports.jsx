@@ -267,10 +267,8 @@ export default function Reports({ initialTicker = null, navKey = null }) {
           <button className="btn" data-testid="deeplink-add-watch" style={{ flexShrink: 0, minHeight: 44 }}
                   onClick={() => openAddWatch({
                     ticker: deepNotice.ticker,
-                    // 시장은 티커 모양으로 판별 — 6자리 숫자면 KR. 이름은 티커로 시드한다:
-                    // 회사명 칸이 required이고, 백엔드 resolve_name이 「이름 == 티커」를 실명으로 바꾼다.
+                    // 시장은 티커 모양으로 판별 — 6자리 숫자면 KR. 이름은 비워 둔다(서버가 채운다).
                     market: /^\d{6}$/.test(deepNotice.ticker) ? 'KR' : 'US',
-                    name: deepNotice.ticker,
                   })}>
             관심종목에 추가
           </button>
