@@ -114,10 +114,9 @@ def test_github_callback_without_access_token_redirects_oauth_failed():
 # 세 경우 모두 사용자는 프론트로 돌아오지 못하고 JSON 500 페이지를 본다
 # (`useAuthBootstrap.js`의 `?error=oauth_failed` 분기가 도달 불가).
 #
-# ⚠️ 판정은 status_code가 아니라 **본문 형태**로 한다 — `/user/emails`만 실패하고
-# 프로필 이메일이 공개된 사용자는 여전히 로그인할 수 있어야 한다(그 폴백이 원래
-# `next(..., profile.get("email"))`의 설계 의도다). status_code로 일괄 중단하면
-# 성공 가능한 로그인을 막는다.
+# ⚠️ 판정은 status_code가 아니라 **본문 형태**로 한다 — `/user/emails`만 실패해도
+# 이미 이어진 회원은 프로필 이메일로 계속 로그인할 수 있어야 한다. status_code로
+# 일괄 중단하면 성공 가능한 로그인을 막는다.
 
 
 class _FakeClient2(_FakeClient):
@@ -138,8 +137,9 @@ def upsert_spy():
     """`upsert_oauth_user` 호출 인자를 관측 — 실패 경로에서 DB에 닿지 않음을 단언한다."""
     calls = []
 
-    def _spy(email, provider, provider_id):
-        calls.append({"email": email, "provider": provider, "provider_id": provider_id})
+    def _spy(email, provider, provider_id, email_verified):
+        calls.append({"email": email, "provider": provider, "provider_id": provider_id,
+                      "email_verified": email_verified})
         return {"id": "user-uuid"}
 
     with patch.object(auth_mod.auth_service, "upsert_oauth_user", side_effect=_spy), \
@@ -179,8 +179,10 @@ def test_github_callback_emails_error_body_does_not_crash(upsert_spy):
 
 
 def test_github_callback_emails_error_falls_back_to_public_profile_email(upsert_spy):
-    """ⓐ의 대조군 — `/user/emails`만 실패하고 프로필 이메일이 공개면 로그인은 성공한다.
+    """ⓐ의 대조군 — `/user/emails`만 실패해도 기존에 이어진 회원은 계속 들어온다.
 
+    프로필 이메일은 확인된 것으로 넘기지 않는다 — 새로 잇거나 만들지는 않는다
+    (그 거절은 test_oauth_account_link.py).
     이 축이 없으면 "형태가 이상하면 전부 oauth_failed"로 과도하게 닫아
     성공 가능한 로그인을 막는 변경이 통과한다(status_code 일괄 검사가 그 형태다).
     """
@@ -191,7 +193,7 @@ def test_github_callback_emails_error_falls_back_to_public_profile_email(upsert_
     resp = _github_cb(fake)
     assert resp.status_code in (302, 307)
     assert resp.headers["location"].startswith(f"{FRONTEND}/?oauth=")
-    assert [c["email"] for c in upsert_spy] == ["public@example.com"]
+    assert [(c["email"], c["email_verified"]) for c in upsert_spy] == [("public@example.com", False)]
 
 
 def test_github_callback_no_resolvable_email_redirects_oauth_failed(upsert_spy):
@@ -221,4 +223,4 @@ def test_github_callback_verified_primary_email_still_wins(upsert_spy):
     resp = _github_cb(fake)
     assert resp.status_code in (302, 307)
     assert resp.headers["location"].startswith(f"{FRONTEND}/?oauth=")
-    assert [c["email"] for c in upsert_spy] == ["primary@x.com"]
+    assert [(c["email"], c["email_verified"]) for c in upsert_spy] == [("primary@x.com", True)]

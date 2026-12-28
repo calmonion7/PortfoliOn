@@ -208,7 +208,13 @@ async def oauth_google_callback(request: Request):
     import base64 as _b64, json as _json
     _payload = id_token.split(".")[1] + "=="
     userinfo = _json.loads(_b64.urlsafe_b64decode(_payload))
-    user = auth_service.upsert_oauth_user(userinfo["email"], "google", userinfo["sub"])
+    user = auth_service.upsert_oauth_user(
+        userinfo["email"], "google", userinfo["sub"],
+        email_verified=userinfo.get("email_verified") in (True, "true"),
+    )
+    if user is None:
+        frontend = os.environ.get("FRONTEND_URL", "")
+        return _no_cache_redirect(f"{frontend}/?error=oauth_failed")
     auth_service.apply_default_permissions(str(user["id"]))
     tokens = auth_service.issue_tokens(str(user["id"]))
     code = _store_oauth_tokens(tokens)
@@ -268,23 +274,28 @@ async def oauth_github_callback(request: Request):
     #      AttributeError('str' object has no attribute 'get')
     #   ⓒ primary+verified도 프로필 이메일도 없으면 email=None이 upsert까지 도달 →
     #      `users.email TEXT UNIQUE NOT NULL` 위반(IntegrityError)
-    # 판정은 status_code가 아니라 **본문 형태**로 한다 — `/user/emails`만 실패하고 프로필
-    # 이메일이 공개된 사용자는 여전히 로그인할 수 있어야 하며(그 폴백이 아래 next()의 설계
-    # 의도다), status_code 일괄 검사는 성공 가능한 로그인을 막는다.
+    # 판정은 status_code가 아니라 **본문 형태**로 한다 — `/user/emails`만 실패해도 이미 이어진
+    # 회원은 프로필 이메일로 계속 로그인할 수 있어야 하며, status_code 일괄 검사는 성공 가능한
+    # 로그인을 막는다. 새로 잇거나 만드는 것은 목록에서 고른 primary+verified 이메일만 된다.
     if not isinstance(profile, dict) or not profile.get("id"):
         return _no_cache_redirect(f"{frontend}/?error=oauth_failed")
-    email = next(
+    verified_email = next(
         (
             e["email"]
             for e in (emails if isinstance(emails, list) else [])
             if isinstance(e, dict) and e.get("primary") and e.get("verified") and e.get("email")
         ),
-        profile.get("email"),
+        None,
     )
+    email = verified_email or profile.get("email")
     if not email:
         # 이메일을 확정하지 못했다 — 여기서 멈추지 않으면 NOT NULL 위반으로 raw 500이 된다.
         return _no_cache_redirect(f"{frontend}/?error=oauth_failed")
-    user = auth_service.upsert_oauth_user(email, "github", str(profile["id"]))
+    user = auth_service.upsert_oauth_user(
+        email, "github", str(profile["id"]), email_verified=verified_email is not None
+    )
+    if user is None:
+        return _no_cache_redirect(f"{frontend}/?error=oauth_failed")
     auth_service.apply_default_permissions(str(user["id"]))
     tokens = auth_service.issue_tokens(str(user["id"]))
     code = _store_oauth_tokens(tokens)

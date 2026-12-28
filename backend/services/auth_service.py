@@ -66,21 +66,46 @@ def create_user(email: str, password: str | None = None) -> dict:
     return rows[0]
 
 
-def upsert_oauth_user(email: str, provider: str, sub: str) -> dict:
-    """OAuth 사용자 조회 → 없으면 생성, 있으면 provider 연결."""
+def _clear_unverified_login(cur, row: dict) -> dict:
+    """이메일 확인 전인 계정이면 비밀번호와 로그인 상태를 지우고 확인된 계정으로 바꾼다. 아니면 그대로 둔다.
+
+    호출자의 트랜잭션 안에서 돈다 — 셋 중 일부만 반영된 상태가 남지 않는다.
+    """
+    if not needs_email_verification(row):
+        return row
+    cur.execute(
+        "UPDATE users SET password_hash = NULL, email_verified_at = NOW() WHERE id = %s RETURNING *",
+        (row["id"],),
+    )
+    row = cur.fetchone()
+    cur.execute("DELETE FROM refresh_tokens WHERE user_id = %s", (row["id"],))
+    return row
+
+
+def upsert_oauth_user(email: str, provider: str, sub: str, email_verified: bool) -> dict | None:
+    """OAuth 사용자 조회 → 없으면 생성, 있으면 provider 연결.
+
+    email_verified는 제공자가 그 이메일을 확인했는지다. False면 이미 이어진 회원만 돌려주고,
+    새로 잇거나 만들지 않는다(None).
+    """
     with get_connection() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            # FOR UPDATE: 확인 여부를 읽고 바꾸는 사이에 다른 요청이 그 행을 바꾸지 못하게 한다.
             cur.execute(
-                "SELECT * FROM users WHERE oauth_provider = %s AND oauth_sub = %s",
+                "SELECT * FROM users WHERE oauth_provider = %s AND oauth_sub = %s FOR UPDATE",
                 (provider, sub),
             )
             row = cur.fetchone()
             if row:
-                return dict(row)
+                return dict(_clear_unverified_login(cur, row))
 
-            cur.execute("SELECT * FROM users WHERE email = %s", (email,))
+            if not email_verified:
+                return None
+
+            cur.execute("SELECT * FROM users WHERE email = %s FOR UPDATE", (email,))
             row = cur.fetchone()
             if row:
+                _clear_unverified_login(cur, row)
                 cur.execute(
                     "UPDATE users SET oauth_provider=%s, oauth_sub=%s WHERE id=%s RETURNING *",
                     (provider, sub, row["id"]),
@@ -88,7 +113,8 @@ def upsert_oauth_user(email: str, provider: str, sub: str) -> dict:
                 return dict(cur.fetchone())
 
             cur.execute(
-                "INSERT INTO users (email, oauth_provider, oauth_sub) VALUES (%s, %s, %s) RETURNING *",
+                "INSERT INTO users (email, oauth_provider, oauth_sub, email_verified_at) "
+                "VALUES (%s, %s, %s, NOW()) RETURNING *",
                 (email, provider, sub),
             )
             return dict(cur.fetchone())
