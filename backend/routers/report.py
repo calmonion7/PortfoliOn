@@ -516,6 +516,7 @@ def get_report(ticker: str, date_str: str, user_id: str = Depends(get_current_us
         (None if user_id == _API_KEY_USER_ID else user_id, upper),  # API 키 표식은 uuid가 아니다
     )
     summary = dict(summary)  # 모두가 함께 쓰는 스냅샷 캐시의 dict는 고치지 않는다
+    summary["shared_name"] = summary.get("name") or upper  # 랭킹의 리포트 창은 공용 이름을 보인다
     if ea_rows and ea_rows[0].get("custom_name"):
         summary["name"] = ea_rows[0]["custom_name"]
     summary["is_etf"] = bool(ea_rows[0].get("is_etf")) if ea_rows else False

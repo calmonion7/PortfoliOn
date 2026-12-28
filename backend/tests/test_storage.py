@@ -191,7 +191,7 @@ def test_get_shared_stock_has_same_shared_fields_as_full_portfolio():
     assert mock_query.call_args[0][1] == ("ZZCHECK",)
     with patch("services.storage.portfolio.query", return_value=[{**row, "type": "watchlist"}]):
         entry = storage.get_full_portfolio("user-123")["watchlist"][0]
-    assert shared == {k: v for k, v in entry.items() if k not in ("custom_name", "pinned")}
+    assert shared == {k: v for k, v in entry.items() if k not in ("custom_name", "shared_name", "pinned")}
     assert shared["moat"] == {"summary": "x"}
 
 
@@ -400,6 +400,16 @@ def test_user_reads_return_custom_name_when_set():
     assert stocks[0]["name"] == "내 이름"
     assert mock_query.call_count == 3
     assert all("us.custom_name" in c.args[0] for c in mock_query.call_args_list)
+
+
+def test_full_portfolio_always_carries_shared_name():
+    """name은 부르는 사람에 따라 달라지므로, 모두가 같은 이름을 보는 화면이 쓸 공용 이름을 함께 싣는다."""
+    from services import storage
+    for custom_name in ("내 이름", None):
+        rows = [_name_row(custom_name=custom_name), _name_row(ticker="ZZWATCH", type="watchlist", custom_name=custom_name)]
+        with patch("services.storage.portfolio.query", return_value=rows):
+            portfolio = storage.get_full_portfolio("user-123")
+        assert [s["shared_name"] for s in portfolio["stocks"] + portfolio["watchlist"]] == ["공용 이름", "공용 이름"]
 
 
 def test_get_all_stocks_returns_shared_name_even_when_custom_name_set():

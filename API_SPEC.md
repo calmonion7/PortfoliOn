@@ -550,6 +550,7 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
       "ticker": "AAPL",
       "name": "Apple Inc.",
       "custom_name": null,
+      "shared_name": "Apple Inc.",
       "quantity": 10,
       "avg_cost": 150.0,
       "target_price": 220.0,
@@ -566,6 +567,7 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
       "ticker": "TSLA",
       "name": "내 테슬라",
       "custom_name": "내 테슬라",
+      "shared_name": "Tesla Inc.",
       "competitors": [],
       "moat": "",
       "growth_plan": "",
@@ -578,6 +580,7 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
 
 - `name` — 내가 정한 개인 이름이 있으면 그것, 없으면 모두가 함께 보는 공용 이름
 - `custom_name` — 내가 정한 개인 이름. 없으면 `null`
+- `shared_name` — 늘 공용 이름. 모두가 같은 이름을 보는 화면(비교)이 쓴다
 - 시장·거래소·경쟁사·분석 글은 모든 사용자가 함께 보는 공용 값
 
 ---
@@ -1093,17 +1096,19 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
 
 ### `GET /api/stocks`
 
-보유종목 + 관심종목 전체 목록 (ticker, name, type만 반환).
+보유종목 + 관심종목 전체 목록. `X-API-Key` 호출은 전 사용자 종목을 합산한다.
 
-**Auth:** Bearer token 필요
+**Auth:** Bearer token 또는 `X-API-Key` (`get_current_user_or_api_key`)
 
 **Response `200`**
 ```json
 [
-  { "ticker": "AAPL", "name": "Apple Inc.", "type": "holding" },
-  { "ticker": "TSLA", "name": "Tesla Inc.", "type": "watchlist" }
+  { "ticker": "AAPL", "name": "Apple Inc.", "type": "holding", "market": "US", "enriched_at": "2026-07-20T01:00:00", "analyst_target": false },
+  { "ticker": "TSLA", "name": "Tesla Inc.", "type": "watchlist", "market": "US", "enriched_at": null, "analyst_target": false }
 ]
 ```
+
+- `name` — 공용 이름. 개인 이름은 `GET /api/portfolio`가 준다
 
 | `type` 값 | 설명 |
 |-----------|------|
@@ -1902,8 +1907,9 @@ API 키 레인은 `_API_KEY_USER_ID` 하나를 공유하므로 그 레인 안에
 | 필드 | 타입 | 설명 |
 |------|------|------|
 | `enriched_at` | string \| null | AI 분석(enrich)이 마지막으로 기록된 시각(ISO). 정본은 `tickers.enriched_at` 컬럼이며 스냅샷 `data` JSON에는 없다 |
-| `summary` | object \| null | 요약 JSON (없으면 `null`). 스냅샷 `data` 전체 + `is_etf`·`analyst_target` |
+| `summary` | object \| null | 요약 JSON (없으면 `null`). 스냅샷 `data` 전체 + `shared_name`·`is_etf`·`analyst_target` |
 | `summary.name` | string | 호출한 사용자의 개인 이름이 있으면 그것, 없으면 공용 이름. `X-API-Key` 호출은 공용 이름 |
+| `summary.shared_name` | string | 늘 공용 이름. 모두가 같은 이름을 보는 화면(랭킹의 리포트 창)이 쓴다 |
 | `summary.ev_ebitda` | number \| null | 해당 종목의 EV/EBITDA 배수. KR·US 모두 yfinance `enterpriseToEbitda` 소스(KR은 task#169부터 채워짐 — 이전엔 항상 `null` 고정, ADR-0024) |
 | `summary.competitors_data` | object[] | 경쟁사 비교 데이터. 자기 종목(`is_self: true`)을 포함해 시가총액 내림차순 정렬 |
 | `summary.competitors_data[].psr` | number \| null | 주가매출비율(additive, task#169). KR=Naver TTM 계산(메인 종목과 동일 로직), US=yfinance `priceToSalesTrailing12Months` |
@@ -4394,7 +4400,7 @@ US 섹터 모멘텀 수동 갱신. 11개 섹터 ETF(XLK·XLF 등)의 yfinance �
 
 ### `GET /api/recommendations`
 
-발굴·관심·보유 액션 세 섹션 반환. `discovery`는 글로벌 점수 유니버스에서 호출자 추적종목(보유+관심)을 제외하고 점수 내림차순으로 반환한다(저유동성 종목은 점수·저장은 유지하되 `discovery`에서만 제외 — `watchlist`/`holdings`엔 미적용). `watchlist`는 호출자 관심종목을 저장 점수로 점수 내림차순 정렬해 반환한다(점수 없는 관심종목은 `score=null`로 말미 append). `holdings`는 호출자 보유종목에 저장 EOD 가격·저장 FX로 계산한 비중·평가손익을 붙이고 정량 점수 기반 행동(`action`=추매/익절/홀딩)과 한국어 사유를 도출해 반환한다. 새 점수 계산 없이 저장값만 재사용한다.
+발굴·관심·보유 액션 세 섹션 반환. `discovery`는 글로벌 점수 유니버스에서 호출자 추적종목(보유+관심)을 제외하고 점수 내림차순으로 반환한다(저유동성 종목은 점수·저장은 유지하되 `discovery`에서만 제외 — `watchlist`/`holdings`엔 미적용). `watchlist`는 호출자 관심종목을 저장 점수로 점수 내림차순 정렬해 반환한다(점수 없는 관심종목은 `score=null`로 말미 append). `holdings`는 호출자 보유종목에 저장 EOD 가격·저장 FX로 계산한 비중·평가손익을 붙이고 정량 점수 기반 행동(`action`=추매/익절/홀딩)과 한국어 사유를 도출해 반환한다. 새 점수 계산 없이 저장값만 재사용한다. 세 섹션의 `name`은 모두 공용 이름이다(개인 이름은 싣지 않는다).
 
 **인증**: 필요 (로그인 사용자).
 

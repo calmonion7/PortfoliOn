@@ -61,6 +61,30 @@ def test_get_recommendations_returns_discovery_section():
     assert kwargs.get("exclude_tickers") == []
 
 
+def test_get_recommendations_shows_shared_names_with_or_without_score():
+    """storage를 통째로 mock하지 않는다 — 개인 이름이 있는 행에서 어떤 이름을 고르는지가 볼 것이다."""
+    rows = [
+        {"ticker": t, "type": kind, "quantity": 1, "avg_cost": 1.0, "name": f"공용 {t}", "custom_name": f"내 {t}"}
+        for t, kind in (("ZZHOLD", "holding"), ("ZZHOLD2", "holding"), ("ZZWATCH", "watchlist"), ("ZZWATCH2", "watchlist"))
+    ]
+    scored = [{"ticker": t, "name": f"공용 {t}", "market": "US", "score": 50.0, "flags": [], "rank": 1,
+               "base_date": date(2026, 6, 18)} for t in ("ZZHOLD2", "ZZWATCH2")]
+
+    def _read(only_tickers=(), **_):
+        return [r for r in scored if r["ticker"] in only_tickers]
+
+    with patch("services.storage.portfolio.query", return_value=rows), \
+         patch("routers.recommendations.recommendation.read_recommendations", side_effect=_read), \
+         patch("routers.recommendations.query", return_value=[]), \
+         patch("routers.recommendations._latest_snapshots", return_value={}), \
+         patch("routers.recommendations._usdkrw_rate", return_value=None):
+        resp = client.get("/api/recommendations")
+    assert resp.status_code == 200
+    items = resp.json()["holdings"] + resp.json()["watchlist"]
+    assert {i["ticker"]: i["name"] for i in items} == {r["ticker"]: r["name"] for r in rows}
+    assert {i["ticker"] for i in items if i["score"] is None} == {"ZZHOLD", "ZZWATCH"}
+
+
 def test_get_recommendations_excludes_caller_tracked():
     # stocks 비어있지 않음 → holdings read가 세 번째로 발화하므로 discovery 단언은
     # call_args(마지막)가 아닌 call_args_list[0](첫 호출=discovery)로 한다.

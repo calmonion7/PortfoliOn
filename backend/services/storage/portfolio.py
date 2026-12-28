@@ -213,7 +213,9 @@ def save_watchlist_tickers(user_id: str, tickers: list[str]) -> None:
 
 
 def get_full_portfolio(user_id: str, shared_names: bool = False) -> dict:
-    """name은 개인 이름(custom_name)이 있으면 그것, 없으면 공용 이름. shared_names=True면 늘 공용 이름."""
+    """name은 개인 이름(custom_name)이 있으면 그것, 없으면 공용 이름. shared_names=True면 늘 공용 이름.
+
+    모두가 같은 이름을 보는 화면(추천·비교·랭킹·심층 리포트)은 shared_names=True나 shared_name을 쓴다."""
     rows = query(
         """
         SELECT us.ticker, us.type, us.quantity, us.avg_cost, us.target_price, us.stop_price, us.target_weight, us.pinned,
@@ -231,6 +233,7 @@ def get_full_portfolio(user_id: str, shared_names: bool = False) -> dict:
             "ticker": r["ticker"],
             "name": (None if shared_names else r.get("custom_name")) or r.get("name") or r["ticker"],
             "custom_name": r.get("custom_name"),
+            "shared_name": r.get("name") or r["ticker"],
             "market": r.get("market") or "US",
             "exchange": r.get("exchange") or "",
             "competitors": r.get("competitors") or [],

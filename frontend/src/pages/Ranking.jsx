@@ -431,7 +431,7 @@ function ResearchDetail({ summary, ticker, date, enriched_at, onClose }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10 }}>
         <div>
           <div>
-            <span style={{ color: 'var(--text)', fontWeight: 700, fontSize: 17 }}>{summary.name || ticker}</span>
+            <span style={{ color: 'var(--text)', fontWeight: 700, fontSize: 17 }}>{summary.shared_name || summary.name || ticker}</span>
             <span style={{ color: 'var(--text-3)', fontSize: 13, marginLeft: 6 }}>({ticker})</span>
             {/* eco: MarketBadge 재사용 — 수기 KR/US 필과 동일 톤(색 무변경) */}
             <span style={{ marginLeft: 6 }}><MarketBadge market={market} /></span>

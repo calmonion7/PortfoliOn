@@ -515,7 +515,7 @@ def test_get_report_custom_name_is_per_user_and_does_not_touch_shared_cache():
         return [{"enriched_at": None, "is_etf": False, "analyst_target": False, "custom_name": name}]
 
     snapshots = OrderedDict()
-    names = []
+    names, shared_names = [], []
     with patch("routers.report.query", side_effect=fake_query), \
          patch("services.consensus.query", return_value=[]), \
          patch("routers.report.cache_svc._snapshots", snapshots):
@@ -524,9 +524,11 @@ def test_get_report_custom_name_is_per_user_and_does_not_touch_shared_cache():
                 resp = client.get("/api/report/LLY/2026-05-05")
             assert resp.status_code == 200
             names.append(resp.json()["summary"]["name"])
+            shared_names.append(resp.json()["summary"]["shared_name"])
 
     assert names == ["내 릴리", "일라이 릴리", "일라이 릴리"]
-    assert snapshots["LLY/2026-05-05"]["name"] == "일라이 릴리"
+    assert shared_names == ["일라이 릴리"] * 3
+    assert snapshots["LLY/2026-05-05"] == SAMPLE_SUMMARY
     # 스냅샷은 한 번만 읽고(이후 캐시), 사람마다 tickers 조회 한 번뿐이다.
     assert [("FROM snapshots" in sql) for sql, _ in calls] == [True, False, False, False]
     # API 키 표식은 uuid가 아니므로 SQL로 넘기지 않는다.

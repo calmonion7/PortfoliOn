@@ -24,7 +24,7 @@ export async function drive(name, fallbackBase, work) {
     const page = await ctx.newPage();
     page.setDefaultTimeout(30_000);
     page.on("dialog", (d) => d.accept());
-    const snap = async (n) => { if (OUT) { fs.mkdirSync(OUT, { recursive: true }); await page.screenshot({ path: path.join(OUT, `${n}.png`), fullPage: true }); } };
+    const snap = async (n, fullPage = true) => { if (OUT) { fs.mkdirSync(OUT, { recursive: true }); await page.screenshot({ path: path.join(OUT, `${n}.png`), fullPage }); } };
     const call = async (method, url) => {
       const token = await page.evaluate(() => localStorage.getItem("access_token")).catch(() => null);
       return ctx.request.fetch(`${BASE}${url}`, { method, headers: token ? { Authorization: `Bearer ${token}` } : {} });

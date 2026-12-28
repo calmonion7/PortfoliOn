@@ -1,6 +1,6 @@
-// 수정 창에서 고친 회사명이 내 목록과 상세에 보이고, 보유로 옮겨도 남고, 원래 이름으로 고치면 돌아오는지 본다. launch-local.sh 로 띄운 것에서만 쓴다(리포트 상세는 바깥을 부를 수 있다).
+// 수정 창에서 고친 회사명이 내 목록과 상세에 보이고 추천·비교에는 공용 이름이 보이는지, 보유로 옮겨도 남고, 원래 이름으로 고치면 돌아오는지 본다. launch-local.sh 로 띄운 것에서만 쓴다(리포트 상세는 바깥을 부를 수 있다).
 // 사용:  BASE·PORTFOLION_TEST_PASSWORD 는 instance.env 의 값. node .claude/skills/verify-portfolion/scripts/my-name.mjs --out <캡처 폴더>
-import { drive } from "./lib.mjs";
+import { drive, TICKER } from "./lib.mjs";
 
 const SHARED = "검증용 가짜 종목", MINE = "내가 정한 이름";
 
@@ -37,12 +37,29 @@ await drive("my-name", "http://127.0.0.1:4370", async (t) => {
     await card.waitFor();
   };
 
+  /** 추천·비교는 모두가 같은 이름을 본다. 이름을 고친 뒤에도 공용 이름이어야 한다 */
+  const sharedScreens = async (shot) => {
+    await page.goto(`${BASE}/recommend`);
+    await page.getByText(TICKER, { exact: true }).waitFor();
+    ok("추천에는 공용 이름이 보인다", await page.getByText(SHARED, { exact: true }).isVisible() && !(await page.getByText(MINE).count()));
+    await page.goto(`${BASE}/compare`);
+    await page.locator("label").filter({ hasText: TICKER }).getByRole("checkbox").check();
+    const chip = page.getByRole("button", { name: /선택 해제$/ });
+    ok("비교 후보와 선택 칩에는 공용 이름이 보인다", (await chip.innerText()).includes(SHARED) && await page.locator("label").getByText(SHARED, { exact: true }).isVisible() && !(await page.getByText(MINE).count()), await chip.innerText());
+    await snap(shot, false); // 전체 캡처는 화면을 다시 그려 고른 종목이 사라진다
+    await page.goto(`${BASE}/reports`);
+  };
+
   await enter();
   await tab("관심").click();
   await rename(SHARED, MINE);
   await shows("관심", MINE, "1-watchlist-detail");
+  await sharedScreens("1-watchlist-compare");
   await promote(10, 100);
   await shows("보유", MINE, "2-holding-detail");
+  await sharedScreens("2-holding-compare");
+  await tab("보유").click();
+  await card.waitFor();
   await rename(MINE, SHARED);
   await shows("보유", SHARED, "3-back-detail");
 });

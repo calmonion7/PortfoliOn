@@ -106,7 +106,7 @@ export default function Compare() {
       seen.add(t)
       const hasReport = (reportList[t]?.dates?.length ?? 0) > 0
       const sector = reportList[t]?.summary?.sector || ''
-      rows.push({ ticker: t, name: s.name || t, market: s.market || 'US', hasReport, sector })
+      rows.push({ ticker: t, name: s.shared_name || s.name || t, market: s.market || 'US', hasReport, sector })
     }
     return rows
   }, [stocks, watchlist, reportList])
