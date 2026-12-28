@@ -41,6 +41,11 @@ def get_user_by_id(user_id: str) -> dict | None:
     return rows[0] if rows else None
 
 
+def needs_email_verification(user: dict) -> bool:
+    """비밀번호가 있는데 이메일 확인이 안 끝난 계정인가. 소셜 전용 계정(비밀번호 없음)은 해당하지 않는다."""
+    return bool(user.get("password_hash")) and user.get("email_verified_at") is None
+
+
 def apply_default_permissions(user_id: str) -> None:
     """신규 사용자에게 default_menu_permissions 설정을 적용한다. 이미 권한이 있으면 스킵."""
     if query("SELECT 1 FROM user_menu_permissions WHERE user_id = %s LIMIT 1", (user_id,)):
@@ -113,7 +118,7 @@ def verify_access_token(token: str) -> str:
 
 
 def consume_refresh_token(token: str) -> str | None:
-    """유효한 refresh token이면 user_id 반환하고 그 자리에서 폐기한다 (없거나 만료면 None).
+    """유효한 refresh token이면 user_id 반환하고 그 자리에서 폐기한다 (없거나 만료이거나 이메일 확인 전이면 None).
 
     회전: refresh token은 1회용 — 사용 즉시 폐기해 탈취 토큰 재사용 차단 (task#108).
     SELECT 후 별도 DELETE(TOCTOU)면 동시 로그아웃/중복 refresh가 그 틈에 같은 행을 지워도
@@ -122,7 +127,8 @@ def consume_refresh_token(token: str) -> str | None:
     폐기를 `DELETE ... RETURNING` 단일 원자문으로 묶어 그 틈을 없앤다.
     """
     rows = query(
-        "DELETE FROM refresh_tokens WHERE token = %s RETURNING user_id, expires_at",
+        "DELETE FROM refresh_tokens rt USING users u WHERE rt.token = %s AND u.id = rt.user_id "
+        "RETURNING rt.user_id, rt.expires_at, u.password_hash, u.email_verified_at",
         (token,),
     )
     if not rows:
@@ -131,6 +137,8 @@ def consume_refresh_token(token: str) -> str | None:
     if expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=timezone.utc)
     if expires_at < datetime.now(timezone.utc):
+        return None
+    if needs_email_verification(rows[0]):
         return None
     return str(rows[0]["user_id"])
 

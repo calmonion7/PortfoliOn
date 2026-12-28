@@ -117,6 +117,8 @@ def login(req: LoginRequest, request: Request):
         raise HTTPException(401, "Invalid credentials")
     if not auth_service.verify_password(req.password, user["password_hash"]):
         raise HTTPException(401, "Invalid credentials")
+    if auth_service.needs_email_verification(user):
+        raise HTTPException(403, "이메일 확인이 필요해요. 회원가입에서 확인 메일을 받아 주세요.")
     return auth_service.issue_tokens(str(user["id"]))
 
 

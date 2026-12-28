@@ -4,6 +4,7 @@ fresh app(main.app 아님)으로 `routers.auth.router`만 얹어 실제 HTTP를 
 `services.auth_service`의 DB호출은 전부 mock — conftest `_block_real_db`가 실 DB를 막는다.
 """
 import threading
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import pytest
@@ -115,7 +116,8 @@ def test_B20_window_rollover_allows_again(monkeypatch):
 
 
 def test_B20_normal_login_preserved_under_threshold():
-    user = {"id": "u1", "email": "a@b.com", "password_hash": "h"}
+    user = {"id": "u1", "email": "a@b.com", "password_hash": "h",
+            "email_verified_at": datetime.now(timezone.utc)}
     tokens = {"access_token": "a", "refresh_token": "r", "token_type": "bearer"}
     with patch("services.auth_service.get_user_by_email", return_value=user), \
          patch("services.auth_service.verify_password", side_effect=[False, False, False, True]), \
