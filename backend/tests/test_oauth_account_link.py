@@ -234,11 +234,13 @@ def _callback(monkeypatch, provider, fake):
     monkeypatch.setenv("FRONTEND_URL", FRONTEND)
     app = FastAPI()
     app.include_router(auth_mod.router)
+    state = auth_mod._make_state()
     with patch("routers.auth.httpx.AsyncClient", return_value=fake), \
          patch.object(auth_service, "apply_default_permissions"), \
          patch.object(auth_service, "issue_tokens", return_value={"access_token": "a"}) as issue:
         resp = TestClient(app, follow_redirects=False).get(
-            f"/api/auth/oauth/{provider}/callback?code=c&state={auth_mod._make_state()}"
+            f"/api/auth/oauth/{provider}/callback?code=c&state={state}",
+            headers={"Cookie": f"oauth_state={state}"},
         )
     assert resp.status_code in (302, 307)
     assert "no-store" in resp.headers["cache-control"]

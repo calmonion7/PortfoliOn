@@ -651,19 +651,13 @@ finally:
 
 `frontend/src/hooks/useAuthBootstrap.js::useAuthBootstrap`가 URL 쿼리의 `token`·`refresh`를 그대로 `localStorage`에 심던 레거시 분기(어떤 백엔드 경로도 만들지 않는 형태 — 콜백은 `?oauth=<code>`만 낸다)를 **분기 자체를 삭제**해 닫았다(task#290 S1). 분기는 `oauthCode`(정상 교환)·`oauthError`·그 외(`resolveStored` 고정) 3갈래만 남는다. 세션 고정 경로 자체가 없어졌으므로 잔여 위험 없음.
 
-### 5.3 OAuth `state`가 세션 바인딩·일회용이 아니다 — **잠재 위험**
+### 5.3 소셜 로그인의 `state` 확인
 
-`routers/auth.py::_make_state`/`_verify_state`는 순수 HMAC이다 — `_make_state`가 `nonce.hmac_sha256(nonce)[:20]`을 만들고 `_verify_state`는 HMAC을 재계산할 뿐이다.
-
-- **서버측 저장소 없음, 재사용 방지 없음, 만료 없음**(state TTL = 무한).
-- **세션 바인딩 없음** — `SessionMiddleware`가 설치돼 있지만 `oauth_google`/`oauth_github`가 nonce를 `request.session`에 쓰지 않는다.
-- **PKCE 미사용**(`code_challenge`/`code_verifier` 없음).
-
-서명 검사가 증명하는 것은 "이 서버가 언젠가 어떤 state를 발행했다"이지 "이 브라우저가 이 플로우를 시작했다"가 아니다. 도달: 공격자가 `/api/auth/oauth/google`을 한 번 눌러 만료되지 않는 state를 확보한 뒤, 자기 `code` + 그 state로 만든 콜백 URL을 피해자에게 먹인다(로그인-CSRF). HMAC 20 hex(80비트) 절단 자체는 약점이 아니다 — **nonce 저장소 부재가 약점이다**. (전에는 B19(§5.5)와 겹쳐 서명 자체가 위조 가능했다. B19은 task#326에서 닫혔으므로 **지금 남은 것은 nonce 저장소 부재 하나**다 — 이 절을 「키를 모르는 공격자도 state를 만들 수 있다」로 읽지 말 것.)
+`routers/auth.py`는 시작할 때 `state`를 HMAC으로 서명하고 쿠키 `oauth_state`에도 심는다. 두 콜백은 서명과 쿠키 일치를 함께 보고, 토큰 교환(`/api/auth/oauth/token`)도 같은 쿠키를 요구한다. 서버측 `state` 저장소는 없고 PKCE는 쓰지 않는다.
 
 ### 5.4 OAuth 코드가 URL 쿼리로 전달된다 — **설계상 트레이드오프**(완화 있음)
 
-콜백이 `f"{frontend}/?oauth={code}"`로 리다이렉트하고 프론트가 `GET /api/auth/oauth/token?code=…`로 교환한다. 완화는 실재한다: 120초 TTL + `_pop_oauth_tokens`의 단일 사용 `pop`, `_no_cache_redirect`의 `Cache-Control: no-store`, 프론트의 즉시 `history.replaceState`. 그럼에도 코드는 브라우저 히스토리·서드파티 서브리소스의 `Referer`·중간 접근 로그에 남는다. 120초 안에 그것을 읽는 자는 1시간 access token + 30일 refresh token을 얻는다.
+콜백이 `f"{frontend}/?oauth={code}"`로 리다이렉트하고 프론트가 `GET /api/auth/oauth/token?code=…`로 교환한다. 완화는 실재한다: 120초 TTL + `_pop_oauth_tokens`의 단일 사용 `pop`, `oauth_state` 쿠키 확인, `_no_cache_redirect`의 `Cache-Control: no-store`, 프론트의 즉시 `history.replaceState`. 그럼에도 코드는 브라우저 히스토리·서드파티 서브리소스의 `Referer`·중간 접근 로그에 남는다. 교환에는 로그인을 시작한 브라우저의 쿠키가 필요하다.
 
 부수(LOW): `_oauth_codes`는 프로세스 로컬 dict라 uvicorn 워커가 2개 이상이면 콜백과 교환이 다른 프로세스에 떨어져 로그인이 간헐 실패한다(현재는 단일 워커라 미발현 — §6.6).
 
@@ -673,7 +667,7 @@ finally:
 
 백엔드에서 **유일한** 하드코딩 시크릿 기본값이었다(`JWT_SECRET`은 `os.environ[...]` fail-fast를 3곳 모두 지킨다). `main.py`가 `os.environ["SESSION_SECRET"]`으로 import 시 KeyError를 내므로 `main.py`를 거친 서버는 기본값으로 뜨지 못했으나, **import 순서상 `routers.auth`가 먼저 평가되고 `_HMAC_SECRET`이 import 시점에 고정**되므로 `main`을 거치지 않는 진입점(테스트 하니스·스크립트·향후 워커)은 공개적으로 알려진 키로 OAuth state를 서명했다.
 
-**현 형태**: `routers/auth.py::_hmac_secret`이 **호출 시점**에 `os.environ.get("SESSION_SECRET")`을 읽고 미설정이면 `RuntimeError`를 던진다 — 리터럴 폴백이 없다. 임포트타임 raise는 **일부러 하지 않았다**(그러면 `main.py` 밖 진입점의 임포트가 통째로 막힌다). 그래서 이 모듈은 여전히 어디서든 임포트되지만, 서명·검증을 *실제로 시도할 때* 비밀이 없으면 조용히 약한 키로 서명하는 대신 실패한다(`wrong < missing`). 가드: `backend/tests/test_session_secret_no_fallback.py`. **잔여**: §5.3의 nonce 저장소 부재는 이 변경과 무관하게 그대로다.
+**현 형태**: `routers/auth.py::_hmac_secret`이 **호출 시점**에 `os.environ.get("SESSION_SECRET")`을 읽고 미설정이면 `RuntimeError`를 던진다 — 리터럴 폴백이 없다. 임포트타임 raise는 **일부러 하지 않았다**(그러면 `main.py` 밖 진입점의 임포트가 통째로 막힌다). 그래서 이 모듈은 여전히 어디서든 임포트되지만, 서명·검증을 *실제로 시도할 때* 비밀이 없으면 조용히 약한 키로 서명하는 대신 실패한다(`wrong < missing`). 가드: `backend/tests/test_session_secret_no_fallback.py`.
 
 ### 5.6 레이트리밋 전무 — **해소**(task#337, 구 B20)
 

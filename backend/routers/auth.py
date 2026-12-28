@@ -9,7 +9,7 @@ import secrets
 from urllib.parse import urlencode
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from starlette.requests import Request
@@ -48,25 +48,27 @@ def _enforce_rate_limit(
             headers={"Retry-After": str(max(1, round(retry_after)))},
         )
 
-# Temp codes for OAuth token exchange (code -> (tokens, expiry))
+# Temp codes for OAuth token exchange (code -> (tokens, state, expiry))
 _oauth_codes: dict = {}
 
-def _store_oauth_tokens(tokens: dict) -> str:
+def _store_oauth_tokens(tokens: dict, state: str) -> str:
     now = time.time()
     # eco: O(n) sweep on every insert; acceptable for low-volume OAuth flow
-    expired = [k for k, (_, exp) in _oauth_codes.items() if exp < now]
+    expired = [k for k, (_, _, exp) in _oauth_codes.items() if exp < now]
     for k in expired:
         _oauth_codes.pop(k, None)  # pop: 동시 exchange가 먼저 제거해도 KeyError 없이 관용
     code = secrets.token_urlsafe(24)
-    _oauth_codes[code] = (tokens, now + 120)
+    _oauth_codes[code] = (tokens, state, now + 120)
     return code
 
-def _pop_oauth_tokens(code: str) -> dict | None:
+def _pop_oauth_tokens(code: str, state: str) -> dict | None:
     entry = _oauth_codes.pop(code, None)
     if entry is None:
         return None
-    tokens, expiry = entry
+    tokens, stored_state, expiry = entry
     if time.time() > expiry:
+        return None
+    if not hmac.compare_digest(state.encode(), stored_state.encode()):
         return None
     return tokens
 
@@ -95,7 +97,7 @@ def _verify_state(state: str) -> bool:
         return False
     nonce, sig = parts
     expected = hmac.new(_hmac_secret(), nonce.encode(), hashlib.sha256).hexdigest()[:20]
-    return hmac.compare_digest(sig, expected)
+    return hmac.compare_digest(sig.encode(), expected.encode())  # 문자열로 비교하면 비ASCII에서 TypeError
 
 
 class LoginRequest(BaseModel):
@@ -215,6 +217,26 @@ def _no_cache_redirect(url: str) -> RedirectResponse:
     return r
 
 
+# 소셜 로그인은 시작한 브라우저에서 끝낸다 — 시작할 때 state를 쿠키에도 심고 콜백과 마지막 교환에서 맞춰 본다.
+_STATE_COOKIE = "oauth_state"
+_STATE_COOKIE_PATH = "/api/auth/oauth"
+
+
+def _start_redirect(url: str, state: str) -> RedirectResponse:
+    r = _no_cache_redirect(url)
+    r.set_cookie(
+        _STATE_COOKIE, state, max_age=600, path=_STATE_COOKIE_PATH,
+        # nginx가 X-Forwarded-Proto를 http로 넘겨 request.url.scheme으로는 알 수 없다.
+        secure=os.environ["FRONTEND_URL"].startswith("https://"), httponly=True, samesite="lax",
+    )
+    return r
+
+
+def _state_ok(request: Request, state: str) -> bool:
+    cookie = request.cookies.get(_STATE_COOKIE, "")
+    return _verify_state(state) and hmac.compare_digest(cookie.encode(), state.encode())
+
+
 @router.get("/oauth/google")
 async def oauth_google(request: Request):
     state = _make_state()
@@ -226,7 +248,7 @@ async def oauth_google(request: Request):
         "scope": "openid email profile",
         "state": state,
     })
-    return _no_cache_redirect(f"https://accounts.google.com/o/oauth2/v2/auth?{params}")
+    return _start_redirect(f"https://accounts.google.com/o/oauth2/v2/auth?{params}", state)
 
 
 @router.get("/oauth/google/callback")
@@ -235,8 +257,10 @@ async def oauth_google_callback(request: Request):
         frontend = os.environ.get("FRONTEND_URL", "")
         return _no_cache_redirect(f"{frontend}/?error=oauth_denied")
     state = request.query_params.get("state", "")
-    if not _verify_state(state):
-        raise HTTPException(status_code=400, detail="Invalid state")
+    if not _state_ok(request, state):
+        # 쿠키는 지우지 않는다 — 이 브라우저에서 진행 중인 다른 로그인이 쓰고 있을 수 있다.
+        frontend = os.environ.get("FRONTEND_URL", "")
+        return _no_cache_redirect(f"{frontend}/?error=oauth_failed")
     code = request.query_params.get("code")
     redirect_uri = os.environ["FRONTEND_URL"] + "/api/auth/oauth/google/callback"
     async with httpx.AsyncClient() as client:
@@ -263,7 +287,7 @@ async def oauth_google_callback(request: Request):
         return _no_cache_redirect(f"{frontend}/?error=oauth_failed")
     auth_service.apply_default_permissions(str(user["id"]))
     tokens = auth_service.issue_tokens(str(user["id"]))
-    code = _store_oauth_tokens(tokens)
+    code = _store_oauth_tokens(tokens, state)
     frontend = os.environ["FRONTEND_URL"]
     return _no_cache_redirect(f"{frontend}/?oauth={code}")
 
@@ -278,7 +302,7 @@ async def oauth_github(request: Request):
         "scope": "user:email",
         "state": state,
     })
-    return _no_cache_redirect(f"https://github.com/login/oauth/authorize?{params}")
+    return _start_redirect(f"https://github.com/login/oauth/authorize?{params}", state)
 
 
 @router.get("/oauth/github/callback")
@@ -289,8 +313,10 @@ async def oauth_github_callback(request: Request):
         frontend = os.environ.get("FRONTEND_URL", "")
         return _no_cache_redirect(f"{frontend}/?error=oauth_denied")
     state = request.query_params.get("state", "")
-    if not _verify_state(state):
-        raise HTTPException(status_code=400, detail="Invalid state")
+    if not _state_ok(request, state):
+        # 쿠키는 지우지 않는다 — 이 브라우저에서 진행 중인 다른 로그인이 쓰고 있을 수 있다.
+        frontend = os.environ.get("FRONTEND_URL", "")
+        return _no_cache_redirect(f"{frontend}/?error=oauth_failed")
     code = request.query_params.get("code")
     redirect_uri = os.environ["FRONTEND_URL"] + "/api/auth/oauth/github/callback"
     async with httpx.AsyncClient() as client:
@@ -344,13 +370,14 @@ async def oauth_github_callback(request: Request):
         return _no_cache_redirect(f"{frontend}/?error=oauth_failed")
     auth_service.apply_default_permissions(str(user["id"]))
     tokens = auth_service.issue_tokens(str(user["id"]))
-    code = _store_oauth_tokens(tokens)
+    code = _store_oauth_tokens(tokens, state)
     frontend = os.environ["FRONTEND_URL"]
     return _no_cache_redirect(f"{frontend}/?oauth={code}")
 
 @router.get("/oauth/token")
-def oauth_token_exchange(code: str):
-    tokens = _pop_oauth_tokens(code)
+def oauth_token_exchange(code: str, request: Request, response: Response):
+    tokens = _pop_oauth_tokens(code, request.cookies.get(_STATE_COOKIE, ""))
     if not tokens:
         raise HTTPException(status_code=400, detail="Invalid or expired OAuth code")
+    response.delete_cookie(_STATE_COOKIE, path=_STATE_COOKIE_PATH)
     return tokens
