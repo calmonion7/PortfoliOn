@@ -56,7 +56,7 @@ mapped: 2026-10-10
 |---|---|---|
 | 브라우저 SPA | JWT Bearer(`Authorization`) | 전 라우터 |
 | 외부 Cowork 클라이언트 | `X-API-Key: <COWORK_API_KEY>` | `get_current_user_or_api_key` / `require_admin_or_api_key`가 걸린 엔드포인트 |
-| OAuth 제공자 리다이렉트 | HMAC `state` 검증 | `GET /api/auth/oauth/{google,github}/callback` |
+| OAuth 제공자 리다이렉트 | HMAC `state` 검증 + `oauth_state` 쿠키 일치 | `GET /api/auth/oauth/{google,github}/callback` |
 | 헬스체크(nginx·`bin/deploy`; 옛 `deploy.sh`는 은퇴) | 없음 | `GET|HEAD /health` — 본문 `{"status":"ok","service":"portfolion"}`, `bin/deploy`는 `portfolion` 문자열을 기다린다 |
 
 ### 0.4 인프라 경유
@@ -168,24 +168,25 @@ list 60s · dashboard 300s · correlation 300s · sector 300s · macro 300s · q
 `GET /api/auth/oauth/google` → `_no_cache_redirect`로 `https://accounts.google.com/o/oauth2/v2/auth?...`
 
 - 파라미터: `response_type=code`, `client_id`, `redirect_uri = FRONTEND_URL + "/api/auth/oauth/google/callback"`, `scope="openid email profile"`, `state`.
-- **`state`는 세션이 아니라 HMAC 서명 nonce** — `_make_state()`가 `secrets.token_urlsafe(16) + "." + HMAC-SHA256(SESSION_SECRET, nonce)[:20]`, `_verify_state()`가 `hmac.compare_digest`로 검증(무상태라 다중 프로세스에 안전).
+- **`state`는 세션이 아니라 HMAC 서명 nonce** — `_make_state()`가 `secrets.token_urlsafe(16) + "." + HMAC-SHA256(SESSION_SECRET, nonce)[:20]`, `_verify_state()`가 `hmac.compare_digest`로 검증(서버에 저장하지 않는다).
+- 같은 값을 쿠키 `oauth_state`에도 심는다(`_start_redirect` — `HttpOnly`, `SameSite=Lax`, `Path=/api/auth/oauth`, `Max-Age=600`, `FRONTEND_URL`이 `https://`면 `Secure`).
 
 `GET /api/auth/oauth/google/callback` (`oauth_google_callback`):
 1. `error` 쿼리가 있으면 `{FRONTEND_URL}/?error=oauth_denied`로 리다이렉트.
-2. `_verify_state` 실패 → 400 `Invalid state`.
+2. `_state_ok` 실패(서명이 틀리거나 쿠키가 없거나 `state`와 다름) → `?error=oauth_failed`. 토큰 교환과 DB에 닿지 않고 쿠키는 지우지 않는다.
 3. `httpx.AsyncClient`로 `POST https://oauth2.googleapis.com/token`(`grant_type=authorization_code`).
 4. **`id_token` 페이로드를 서명 검증 없이 base64url 디코드**해서 `email`/`sub`를 꺼낸다(`_b64.urlsafe_b64decode(payload + "==")`). `id_token`이 없거나 점이 2개 미만이면 `?error=oauth_failed`. — 과거 `jose`의 `at_hash` 검증 오류를 우회하려 도입된 경로.
 5. `upsert_oauth_user(email, "google", sub, email_verified=…)`(`id_token`의 `email_verified`가 `true`/`"true"`일 때만 참) → `None`이면 `?error=oauth_failed`, 아니면 `apply_default_permissions` → `issue_tokens`. 한 트랜잭션에서 sub → 이메일 순으로 `FOR UPDATE` 조회한다. 이메일이 확인 안 됐으면 이미 이어진 회원만 돌려주고, 이어지는 계정이 이메일 확인 전인 비밀번호 계정이면 비밀번호와 refresh token을 지우고 `email_verified_at`을 채운다. 새 계정은 확인된 것으로 만든다.
-6. 토큰을 **직접 URL에 싣지 않는다** — `_store_oauth_tokens(tokens)`가 `secrets.token_urlsafe(24)` 코드를 만들어 프로세스 내 dict `_oauth_codes`에 `(tokens, now+120초)`로 담고, `{FRONTEND_URL}/?oauth={code}`로 리다이렉트.
+6. 토큰을 **직접 URL에 싣지 않는다** — `_store_oauth_tokens(tokens, state)`가 `secrets.token_urlsafe(24)` 코드를 만들어 프로세스 내 dict `_oauth_codes`에 `(tokens, state, now+120초)`로 담고, `{FRONTEND_URL}/?oauth={code}`로 리다이렉트.
 
-`GET /api/auth/oauth/token?code=...` (`oauth_token_exchange`) → `_pop_oauth_tokens`가 pop+만료검사(1회용). 실패 시 400.
+`GET /api/auth/oauth/token?code=...` (`oauth_token_exchange`) → `_pop_oauth_tokens(code, state)`가 pop(1회용) 뒤 만료와 쿠키 `oauth_state` 일치를 본다. 실패 시 400(쿠키 유지), 성공하면 쿠키를 지운다.
 
 ⚠️ `_oauth_codes`는 **인프로세스 dict**다 — 워커가 여러 개면 코드 교환이 다른 프로세스로 가서 깨진다(현재 uvicorn 단일 프로세스 전제). 삽입마다 O(n) 만료 sweep을 돈다.
 ⚠️ 세 리다이렉트 모두 `_no_cache_redirect`(`Cache-Control: no-store, no-cache, must-revalidate` + `Pragma: no-cache`) — 뒤로가기/bfcache가 콜백 문서를 재사용하지 못하게 한다.
 
 ### 2.3 GitHub OAuth
 
-`GET /api/auth/oauth/github` → `https://github.com/login/oauth/authorize?...`, `scope="user:email"`, 동일한 HMAC state.
+`GET /api/auth/oauth/github` → `https://github.com/login/oauth/authorize?...`, `scope="user:email"`, Google과 같은 `state`와 `oauth_state` 쿠키.
 
 콜백(`oauth_github_callback`)은 **`httpx.AsyncClient` 하나로 3콜**:
 1. `POST https://github.com/login/oauth/access_token` (`Accept: application/json`)
@@ -195,7 +196,7 @@ list 60s · dashboard 300s · correlation 300s · sector 300s · macro 300s · q
 이메일은 `primary && verified`인 것을 우선하고 없으면 `profile.email`로 폴백. 이후 흐름은 Google과 동일(`upsert_oauth_user(..., "github", str(profile["id"]), email_verified=…)` → 코드 발급 → `/?oauth={code}`). `email_verified`는 primary·verified 목록에서 고른 경우만 참이라, 프로필 이메일 폴백은 이미 이어진 회원의 로그인에만 쓰인다.
 
 실패 경로는 **전부 `?error=...`로 프론트에 되돌린다**(Google 콜백과 동형, B72 해소):
-`error` 쿼리 → `?error=oauth_denied`(state 검증보다 **먼저** 판정) · `access_token` 부재 → `?error=oauth_failed` ·
+`error` 쿼리 → `?error=oauth_denied`(state 검증보다 **먼저** 판정) · `_state_ok` 실패 → `?error=oauth_failed` · `access_token` 부재 → `?error=oauth_failed` ·
 `/user` 본문이 dict가 아니거나 `id`가 없음 → `?error=oauth_failed` · 이메일 확정 실패 → `?error=oauth_failed`.
 ⚠️ 이전 판은 「Google 콜백과 달리 `error` 쿼리 분기가 없다 — 거부하면 state 검증 단계에서 400이 난다」로 적혀 있었는데
 **지금은 거짓**이다. 판정은 응답 `status_code`가 아니라 **본문 형태**로 한다 — `/user/emails`만 실패하고 프로필

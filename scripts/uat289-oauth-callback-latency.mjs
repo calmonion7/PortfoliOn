@@ -6,6 +6,7 @@
 //   ⓐ  GET /index.html                       — 순수 전송 레그(정적 파일, DB/백엔드 무관)
 //   ⓐ′ GET /api/auth/oauth/google             — 전송 + nginx→backend 프록시 + FastAPI 오버헤드(무DB·무외부호출)
 //        실측: 307, Location=https://accounts.google.com/...&state=<nonce>.<hmac20>
+//        응답의 oauth_state 쿠키를 ⓑ에 싣는다(콜백이 state와 맞춰 본다).
 //   ⓑ  GET /api/auth/oauth/google/callback?code=<bogus>&state=<ⓐ′에서 추출한 state>
 //        실측: 307, Location=https://portfolion.taebro.com/?error=oauth_failed
 //        (bogus code → 구글 token 교환이 id_token 없이 실패 → auth.py:172-174가
@@ -69,7 +70,8 @@ async function timeReq(url, opts) {
   const res = await fetch(url, { redirect: 'manual', ...opts });
   await res.arrayBuffer().catch(() => {});
   const t1 = performance.now();
-  return { ms: t1 - t0, status: res.status, location: res.headers.get('location') };
+  const cookie = res.headers.getSetCookie().find(c => c.startsWith('oauth_state='))?.split(';')[0] ?? null;
+  return { ms: t1 - t0, status: res.status, location: res.headers.get('location'), cookie };
 }
 async function timeReqRetry(url, opts, label) {
   try {
@@ -104,9 +106,13 @@ async function runRound(idx, record) {
     hardStop(`ⓐ′ 응답(round ${idx})에서 state 추출 실패 — 폴백 추정 없이 종료.`, `rap: ${JSON.stringify(rap)}`);
   }
 
+  if (!rap.cookie) {
+    hardStop(`ⓐ′ 응답(round ${idx})에서 oauth_state 쿠키 추출 실패 — 종료.`);
+  }
+
   const code = `uat289-bogus-${idx}`;
   const cbUrl = `${BASE}/api/auth/oauth/google/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`;
-  const rb = await timeReqRetry(cbUrl, {}, `b[${idx}]`);
+  const rb = await timeReqRetry(cbUrl, { headers: { Cookie: rap.cookie } }, `b[${idx}]`);
 
   if (rb) {
     if (rb.status === 400) {
