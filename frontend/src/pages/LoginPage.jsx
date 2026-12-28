@@ -10,17 +10,37 @@ import './LoginPage.css'
 
 const API = import.meta.env.VITE_API_BASE_URL || ''
 
+const COPY = {
+  login: {
+    title: '다시 만나서 반가워요', lead: '이메일과 비밀번호를 입력해 로그인하세요.',
+    submit: '로그인', busy: '로그인 중…',
+  },
+  signup: {
+    title: '계정 만들기', lead: 'Google이나 GitHub 계정으로 가입하세요.',
+  },
+  confirm: {
+    title: '비밀번호 정하기', lead: '앞으로 로그인할 때 쓸 비밀번호를 정해 주세요.',
+    submit: '저장하고 시작하기', busy: '저장 중…',
+  },
+}
+
 export default function LoginPage() {
   const isMobile = useIsMobile()
-  const [mode, setMode] = useState('login')
+  // 확인 메일의 링크(/#signup=<토큰>)로 열렸으면 비밀번호 정하기 화면이다. 토큰은 여기 한 번만 읽는다.
+  const [signupToken] = useState(() => /^#signup=(.+)/.exec(window.location.hash)?.[1])
+  const [mode, setMode] = useState(signupToken ? 'confirm' : 'login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
-  const [success, setSuccess] = useState(null)
   // OAuth로 떠나는 순간부터 콜백 문서와 픽셀 동일한 스플래시를 보여준다(task#285 S4) —
   // bfcache가 복원하는 건 '떠나기 직전 DOM'이라 이 상태가 그대로 되살아난다.
   const [leaving, setLeaving] = useState(false)
+
+  // 읽은 토큰을 주소와 히스토리에 남기지 않는다.
+  useEffect(() => {
+    if (signupToken) window.history.replaceState({}, '', '/')
+  }, [signupToken])
 
   // 취소 복귀 가드 — 구글에서 취소하고 뒤로가기로 돌아오면 이 스플래시가 bfcache로 복원된다.
   // 토큰이 없으면(=취소) 로그인 폼으로 되돌린다. 토큰이 있으면(=성공) 손대지 않는다 — App의
@@ -34,7 +54,14 @@ export default function LoginPage() {
     return () => window.removeEventListener('pageshow', onPageShow)
   }, [])
 
-  const switchMode = (m) => { setMode(m); setError(null); setSuccess(null) }
+  const switchMode = (m) => { setMode(m); setError(null) }
+
+  const enterApp = ({ access_token, refresh_token }) => {
+    localStorage.setItem('access_token', access_token)
+    localStorage.setItem('refresh_token', refresh_token)
+    // replace — 로그인 화면 엔트리를 히스토리에 남기지 않는다(뒤로가기 재진입 차단)
+    window.location.replace('/')
+  }
 
   const doLogin = async (e) => {
     e.preventDefault()
@@ -46,27 +73,22 @@ export default function LoginPage() {
         body: JSON.stringify({ email, password }),
       })
       if (!res.ok) { setError((await res.json()).detail || '로그인 실패'); return }
-      const { access_token, refresh_token } = await res.json()
-      localStorage.setItem('access_token', access_token)
-      localStorage.setItem('refresh_token', refresh_token)
-      // replace — 로그인 화면 엔트리를 히스토리에 남기지 않는다(뒤로가기 재진입 차단)
-      window.location.replace('/')
+      enterApp(await res.json())
     } catch { setError('네트워크 오류') }
     finally { setLoading(false) }
   }
 
-  const doRegister = async (e) => {
+  const doConfirm = async (e) => {
     e.preventDefault()
     setLoading(true); setError(null)
     try {
-      const res = await fetch(`${API}/api/auth/register`, {
+      const res = await fetch(`${API}/api/auth/register/confirm`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ token: signupToken, password }),
       })
-      if (!res.ok) { setError((await res.json()).detail || '회원가입 실패'); return }
-      setSuccess('계정이 생성됐어요. 로그인해 주세요.')
-      setMode('login')
+      if (!res.ok) { setError((await res.json()).detail || '비밀번호 저장 실패'); return }
+      enterApp(await res.json())
     } catch { setError('네트워크 오류') }
     finally { setLoading(false) }
   }
@@ -85,8 +107,25 @@ export default function LoginPage() {
   const handleGithub = () => startOAuth('github')
 
   const isLogin = mode === 'login'
+  const isSignup = mode === 'signup'
+  const isConfirm = mode === 'confirm'
+  const copy = COPY[mode]
+  const onSubmit = isConfirm ? doConfirm : doLogin
+  // 비밀번호 정하기 화면은 로그인된 채로도 뜬다 — 문서를 다시 열어야 로그인 화면이든 앱이든 맞는 곳으로 간다.
+  const onSwitch = () => isConfirm ? window.location.replace('/') : switchMode(isLogin ? 'signup' : 'login')
 
   if (leaving) return <div dangerouslySetInnerHTML={{ __html: SPLASH_HTML }} />
+
+  // 새 가입은 소셜로만 받는다 — 회원가입 화면에서는 입력 칸 자리에, 로그인 화면에서는 폼 아래에 놓는다.
+  const sso = isMobile ? <>
+    <button className="btn" style={{width:'100%', justifyContent:'center', marginBottom: 8}} onClick={handleGoogle}>Google로 계속</button>
+    <button className="btn" style={{width:'100%', justifyContent:'center'}} onClick={handleGithub}>GitHub로 계속</button>
+  </> : (
+    <div className="sso">
+      <button className="btn" onClick={handleGoogle}>Google로 계속</button>
+      <button className="btn" onClick={handleGithub}>GitHub로 계속</button>
+    </div>
+  )
 
   if (isMobile) return (
     <div className="m-login">
@@ -97,33 +136,33 @@ export default function LoginPage() {
       <div className="login-hero login-hero--mobile sketch-draw">
         <SketchHero />
       </div>
-      <h1>당신의 자산을<br/>한 화면에서.</h1>
-      <p className="lead">보유 종목, 시장 지표, 구루 동향까지 — 흩어진 데이터를 한 곳에서.</p>
-      <form onSubmit={isLogin ? doLogin : doRegister}>
-        <div className="field">
+      <h1>{isConfirm ? copy.title : <>당신의 자산을<br/>한 화면에서.</>}</h1>
+      <p className="lead">{isLogin ? '보유 종목, 시장 지표, 구루 동향까지 — 흩어진 데이터를 한 곳에서.' : copy.lead}</p>
+      {isSignup ? sso : <form onSubmit={onSubmit}>
+        {isLogin && <div className="field">
           <label htmlFor="m-login-email" className="sr-only">이메일</label>
           <Input id="m-login-email" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="이메일" required/>
-        </div>
+        </div>}
         <div className="field">
           <label htmlFor="m-login-password" className="sr-only">비밀번호</label>
           <Input id="m-login-password" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="비밀번호" required/>
         </div>
         {error && <p style={{color:'var(--color-error)', fontSize:13, marginBottom:8}}>{error}</p>}
-        {success && <p style={{color:'var(--color-success)', fontSize:13, marginBottom:8}}>{success}</p>}
         <button className="btn btn-primary submit" type="submit" disabled={loading}>
           {loading && <span className="btn__spinner" aria-hidden />}
-          {loading ? (isLogin ? '로그인 중…' : '가입 중…') : (isLogin ? '로그인' : '회원가입')}
+          {loading ? copy.busy : copy.submit}
         </button>
-      </form>
+      </form>}
       <p style={{fontSize:13, textAlign:'center', marginTop:12, color:'var(--muted)'}}>
         {isLogin ? '계정이 없으신가요?' : '이미 계정이 있으신가요?'}{' '}
-        <button className="link-btn" onClick={() => switchMode(isLogin ? 'signup' : 'login')}>
+        <button className="link-btn" onClick={onSwitch}>
           {isLogin ? '회원가입' : '로그인'}
         </button>
       </p>
-      <div className="divider">또는</div>
-      <button className="btn" style={{width:'100%', justifyContent:'center', marginBottom: 8}} onClick={handleGoogle}>Google로 계속</button>
-      <button className="btn" style={{width:'100%', justifyContent:'center'}} onClick={handleGithub}>GitHub로 계속</button>
+      {isLogin && <>
+        <div className="divider">또는</div>
+        {sso}
+      </>}
     </div>
   )
 
@@ -154,35 +193,33 @@ export default function LoginPage() {
 
       {/* 우측 폼 */}
       <div className="login-form">
-        <h2>{isLogin ? '다시 만나서 반가워요' : '계정 만들기'}</h2>
-        <p className="lead">{isLogin ? '이메일과 비밀번호를 입력해 로그인하세요.' : '이메일과 비밀번호를 입력해 가입하세요.'}</p>
-        <form onSubmit={isLogin ? doLogin : doRegister}>
-          <div className="field">
+        <h2>{copy.title}</h2>
+        <p className="lead">{copy.lead}</p>
+        {isSignup ? sso : <form onSubmit={onSubmit}>
+          {isLogin && <div className="field">
             <label>이메일</label>
             <Input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" required/>
-          </div>
+          </div>}
           <div className="field">
             <label>비밀번호</label>
             <Input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••••" required/>
           </div>
           {error && <p style={{color:'var(--color-error)', fontSize:13, marginBottom:8}}>{error}</p>}
-          {success && <p style={{color:'var(--color-success)', fontSize:13, marginBottom:8}}>{success}</p>}
           <button className="btn btn-primary submit" type="submit" disabled={loading}>
             {loading && <span className="btn__spinner" aria-hidden />}
-            {loading ? (isLogin ? '로그인 중…' : '가입 중…') : (isLogin ? '로그인' : '회원가입')}
+            {loading ? copy.busy : copy.submit}
           </button>
-        </form>
+        </form>}
         <p style={{fontSize:13, marginTop:12, color:'var(--muted)'}}>
           {isLogin ? '계정이 없으신가요?' : '이미 계정이 있으신가요?'}{' '}
-          <button className="link-btn" onClick={() => switchMode(isLogin ? 'signup' : 'login')}>
+          <button className="link-btn" onClick={onSwitch}>
             {isLogin ? '회원가입' : '로그인'}
           </button>
         </p>
-        <div className="divider">또는</div>
-        <div className="sso">
-          <button className="btn" onClick={handleGoogle}>Google로 계속</button>
-          <button className="btn" onClick={handleGithub}>GitHub로 계속</button>
-        </div>
+        {isLogin && <>
+          <div className="divider">또는</div>
+          {sso}
+        </>}
       </div>
     </div>
   )

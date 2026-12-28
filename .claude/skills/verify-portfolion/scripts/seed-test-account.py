@@ -27,9 +27,11 @@ with get_connection() as conn, conn.cursor() as cur:
     name = cur.fetchone()[0]
     if name not in ("portfolion_dev", "portfolion_verify"):
         sys.exit(f"시험 계정을 둘 수 있는 DB 가 아니다: {name}")
+    # 새 판을 배포하기 전의 dev 에도 넣을 수 있게 컬럼을 먼저 더한다(main._migrate 와 같은 문장)
+    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ")
     cur.execute(
-        "INSERT INTO users (email, password_hash, role) VALUES (%s, %s, 'user') "
-        "ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, role = 'user' RETURNING id",
+        "INSERT INTO users (email, password_hash, role, email_verified_at) VALUES (%s, %s, 'user', NOW()) "
+        "ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, role = 'user', email_verified_at = NOW() RETURNING id",
         (EMAIL, hash_password(password)),
     )
     uid = cur.fetchone()[0]

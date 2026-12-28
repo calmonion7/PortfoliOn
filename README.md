@@ -79,13 +79,20 @@ GOOGLE_CLIENT_SECRET=...
 GITHUB_CLIENT_ID=...
 GITHUB_CLIENT_SECRET=...
 
+# 가입 확인 메일 (선택 — 가입 화면은 쓰지 않는다. 하나라도 비면 POST /api/auth/register가 503)
+SMTP_HOST=...
+SMTP_PORT=...             # STARTTLS 포트
+SMTP_USER=...
+SMTP_PASSWORD=...
+MAIL_FROM=...             # 보내는 사람 주소
+
 # 기타
 TELEGRAM_BOT_TOKEN=...    # 일일 다이제스트 발송
 TELEGRAM_CHAT_ID=...
 COWORK_API_KEY=...        # 외부 AI(루틴/Cowork) enrich·발행 API 인증
 COWORK_ROUTINE_FIRE_URL=...   # Claude Code 루틴 API 트리거 fire URL (미설정 시 휴면)
 COWORK_ROUTINE_FIRE_TOKEN=... # 루틴 fire bearer 토큰
-FRONTEND_URL=...          # CORS 허용 origin
+FRONTEND_URL=...          # CORS 허용 origin · OAuth 콜백과 가입 확인 링크의 앞부분
 SCHEDULER_ENABLED=false   # dev 스택 전용 — 배치 스케줄러를 끈다(prod는 두지 않는다 = 켜짐)
 ```
 
@@ -231,7 +238,7 @@ FastAPI (:8000)
  │              investor_service, short_sell_service, supply_score, backlog, disclosures, insider_trades,
  │              dividends, analysis_service, kr_sector_service, us_sector_service,
  │              guru_scraper / guru_stats, batch_registry, job_runs, tech_reports(비-티커 발행물),
- │              kiwoom/, kis/, auth_service, cache, db, errors, parallel, progress, rate_limit(login/register IP 레이트리밋)
+ │              kiwoom/, kis/, auth_service, cache, db, errors, parallel, progress, mailer(가입 확인 메일), rate_limit(로그인·가입 레이트리밋)
  ├─ scheduler.py  APScheduler 배치(시장별 분리 포함)
  │
  └─ PostgreSQL 16

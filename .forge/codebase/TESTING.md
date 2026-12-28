@@ -560,7 +560,7 @@ docstring이 오탐 없음을 명시 — 규약을 *설명하는* 주석·docstr
 `fastapi.params.Depends`이고 그 `dependency`가 `AUTH_DEPS` 4개 중 하나인지 + 라우트 수준
 `dependencies=[...]`도 함께 검사 → **의존성 주입 실수도 잡힌다.**
 
-`ALLOWED_PUBLIC`은 9개(register/login/refresh/logout + OAuth 5개)이고 **양방향 exact-match**다:
+`ALLOWED_PUBLIC`은 10개(register/register confirm/login/refresh/logout + OAuth 5개)이고 **양방향 exact-match**다:
 - 새 무인증이 생기면 실패(정책 위반 포착)
 - 목록에 있는데 인증이 걸렸거나 사라졌으면도 실패(stale 정리 유도)
 

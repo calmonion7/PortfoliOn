@@ -122,7 +122,7 @@ backend/
     ├── batch_registry.py   BATCHES 정적 메타데이터 (배치 정본 목록, 35개)
     ├── schedule_spec.py    스펙 검증(`skip_holidays` bool 포함) · CronTrigger kwargs 변환 · 사람이 읽는 문구
     ├── market_session.py   거래소 영업일 판정(`exchange_calendars`) — `skip_holidays`의 정본 (task#347)
-    ├── rate_limit.py       IP 슬라이딩 윈도우 레이트리밋 (login/register 전용, task#337)
+    ├── rate_limit.py       IP 슬라이딩 윈도우 레이트리밋 (login/register/confirm 전용, task#337)
     │
     ├── storage/            ADR-0017 패키지 분할 — __init__.py가 전 심볼 re-export
     │   ├── portfolio.py    get/save_stocks · get/save_holdings · get_full_portfolio ·

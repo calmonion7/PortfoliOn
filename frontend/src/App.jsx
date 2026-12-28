@@ -141,6 +141,8 @@ function AppShell({ theme, setTheme, setSession }) {
   )
 }
 
+const hasSignupToken = () => /^#signup=./.test(window.location.hash)
+
 export default function App() {
   const [theme, setTheme] = useTheme()
   const { session, setSession, authLoading } = useAuthBootstrap()
@@ -148,6 +150,17 @@ export default function App() {
   // 인라인 스크립트와 동일한 판정. authLoading 동안 이 값을 유지해야 코드교환 fetch를
   // 기다리는 창에서 index.html 스플래시가 지워진 자리가 blank로 남지 않는다.
   const [isOAuthLanding] = useState(() => /[?&](oauth|error)=/.test(window.location.search))
+
+  // 가입 확인 링크로 열렸는지도 한 번만 고정한다 — LoginPage가 토큰을 읽고 바로 주소에서 지운다.
+  // 이미 로그인돼 있어도 비밀번호 정하기 화면이 먼저다.
+  const [isSignupLanding] = useState(hasSignupToken)
+
+  // 떠 있는 탭에 링크를 붙여 넣으면 # 뒤만 바뀌어 문서가 다시 열리지 않는다. 다시 열어 위 판정을 태운다.
+  useEffect(() => {
+    const onHashChange = () => { if (hasSignupToken()) window.location.reload() }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
 
   useBfcacheAuthGuard(!!session, setSession)
 
@@ -160,7 +173,7 @@ export default function App() {
       ? <div dangerouslySetInnerHTML={{ __html: SPLASH_HTML }} />
       : null
   }
-  if (!session) return <LoginPage />
+  if (isSignupLanding || !session) return <LoginPage />
 
   return (
     <ToastProvider>

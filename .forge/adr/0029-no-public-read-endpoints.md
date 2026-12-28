@@ -31,3 +31,7 @@ PortfoliOn은 Cloudflare Tunnel로 공개 인터넷(`portfolion.taebro.com`)에 
 - **Cowork 예외는 `GET /api/report/{ticker}/{date_str}` 하나로 확정**됐다. 라이브에서 `X-API-Key` 정상키 200 / 잘못된 키 401 양쪽을 검증했다. `{ticker}/backlog`는 Cowork의 *쓰기*(PUT) 대상이라 read는 `get_current_user`로 충분하다.
 - **위 Context의 근거 ②가 실측으로 보강됐다** — 무인증 read는 실제로 외부 API(yfinance·FRED·CNN) 호출을 유발하고 있었다. 시장지표 17개에 게이팅을 건 직후 해당 테스트 실행시간이 **21.6s → 0.14s**로 줄었는데, 이는 게이팅 전 무인증 요청이 핸들러를 지나 외부 fetch까지 도달했다는 뜻이다(비용·레이트리밋 표면이 실재했다).
 - **"자체-app 테스트 17개가 깨진다"는 위 예상은 과대추정이었다.** 실제 변경은 3파일뿐(1/3에서 3, 2/3·3/3은 0) — 형제 read가 먼저 인증돼 있어 대부분 override가 선재했다. 상세는 `.forge/retro/2026-07-28-close-public-reads-3of3.md`.
+
+## 개정 노트 2026-12-28 — 공개 엔드포인트 9개 → 10개
+
+`POST /api/auth/register/confirm`을 공개 엔드포인트에 더했다. 가입 확인 메일의 링크를 연 사람은 아직 로그인 토큰이 없으므로 인증 뒤에 둘 수 없다. 대신 메일에 실린 서명 토큰(30분)을 요구하고 IP 한도를 건다(ADR `260823-085145-auth-rate-limit-in-process-cf-ip`). 정책("공개 read는 없다")은 그대로다 — 이 경로는 read가 아니고, 허용목록 `ALLOWED_PUBLIC`은 10개가 됐다. 위 "구현 결과" 절의 9개는 그 시점의 실측이다.
