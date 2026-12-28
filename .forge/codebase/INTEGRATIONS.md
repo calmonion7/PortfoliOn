@@ -150,9 +150,10 @@ list 60s · dashboard 300s · correlation 300s · sector 300s · macro 300s · q
 
 `backend/routers/auth.py` + `backend/services/auth_service.py`.
 
-- `POST /api/auth/register` → 중복 이메일이면 400, `create_user`(bcrypt `hashpw`/`gensalt`) + `apply_default_permissions`. **레이트리밋**: 같은 IP `3회/1시간` 초과 시 429(§2.6).
-- `POST /api/auth/login` → `verify_password` 후 `issue_tokens`. **레이트리밋**: 같은 IP `10회/5분` 초과 시 429(§2.6).
-- `POST /api/auth/refresh` → `consume_refresh_token`(1회용) → 재발급. **원자화(task#336)** — `SELECT` 후 별도 `DELETE`(TOCTOU)면 동시 로그아웃/중복 refresh가 그 틈에 같은 행을 지워도 SELECT 스냅샷만 보고 성공을 반환해 폐기된 세션이 새 토큰을 받을 수 있었다(적대 검토 HIGH). 지금은 `DELETE FROM refresh_tokens WHERE token = %s RETURNING user_id, expires_at` 단일문으로 검증과 폐기를 한 번에 한다.
+- `POST /api/auth/register` → email만 받는다. 형식이 틀리거나 이미 가입된 이메일(확인된 계정·소셜 전용 계정)이면 400. 아니면 `services/mailer.py`(표준 라이브러리 `smtplib`, STARTTLS, 타임아웃 10초, `SMTP_HOST`·`SMTP_PORT`·`SMTP_USER`·`SMTP_PASSWORD`·`MAIL_FROM`을 호출 시점에 읽음)로 확인 링크 `{FRONTEND_URL}/#signup=<토큰>`을 보내고 202, 발송 실패·미설정이면 503. `users`에는 쓰지 않는다. 토큰은 `JWT_SECRET`으로 서명한 30분짜리 JWT(`purpose`·`email`, `sub` 없음). **레이트리밋**: §2.6.
+- `POST /api/auth/register/confirm` → 토큰과 비밀번호를 받아 `confirm_signup`이 upsert 한 문장으로 계정을 만들거나 이메일 확인 전인 비밀번호 계정을 되찾고(id 유지), 같은 트랜잭션에서 그 사용자의 refresh token을 지운다. 이어 `apply_default_permissions` → `issue_tokens`. 토큰이 무효거나 대상 계정이 아니면 400.
+- `POST /api/auth/login` → `verify_password` 후, 이메일 확인 전(`needs_email_verification`: 비밀번호가 있고 `email_verified_at`이 NULL)이면 403, 아니면 `issue_tokens`. **레이트리밋**: 같은 IP `10회/5분` 초과 시 429(§2.6).
+- `POST /api/auth/refresh` → `consume_refresh_token`(1회용) → 재발급. **원자화(task#336)** — `SELECT` 후 별도 `DELETE`(TOCTOU)면 동시 로그아웃/중복 refresh가 그 틈에 같은 행을 지워도 SELECT 스냅샷만 보고 성공을 반환해 폐기된 세션이 새 토큰을 받을 수 있었다(적대 검토 HIGH). 지금은 `DELETE FROM refresh_tokens rt USING users u … RETURNING` 단일문으로 검증과 폐기를 한 번에 한다. 이메일 확인 전인 계정이면 None(401).
 - `POST /api/auth/logout` → `revoke_refresh_token`.
 - `GET /api/auth/me` → `{user_id, email, role, menu_permissions}`. **admin이면 `ALL_MENUS`를 통째로** 반환하고, 일반 사용자는 `user_menu_permissions`에서 `enabled = true`인 행만.
   `ALL_MENUS = ["portfolio", "research", "market", "guru", "settings"]` (`routers/auth.py` 모듈 상수 —
@@ -174,7 +175,7 @@ list 60s · dashboard 300s · correlation 300s · sector 300s · macro 300s · q
 2. `_verify_state` 실패 → 400 `Invalid state`.
 3. `httpx.AsyncClient`로 `POST https://oauth2.googleapis.com/token`(`grant_type=authorization_code`).
 4. **`id_token` 페이로드를 서명 검증 없이 base64url 디코드**해서 `email`/`sub`를 꺼낸다(`_b64.urlsafe_b64decode(payload + "==")`). `id_token`이 없거나 점이 2개 미만이면 `?error=oauth_failed`. — 과거 `jose`의 `at_hash` 검증 오류를 우회하려 도입된 경로.
-5. `upsert_oauth_user(email, "google", sub)` → `apply_default_permissions` → `issue_tokens`.
+5. `upsert_oauth_user(email, "google", sub, email_verified=…)`(`id_token`의 `email_verified`가 `true`/`"true"`일 때만 참) → `None`이면 `?error=oauth_failed`, 아니면 `apply_default_permissions` → `issue_tokens`. 한 트랜잭션에서 sub → 이메일 순으로 `FOR UPDATE` 조회한다. 이메일이 확인 안 됐으면 이미 이어진 회원만 돌려주고, 이어지는 계정이 이메일 확인 전인 비밀번호 계정이면 비밀번호와 refresh token을 지우고 `email_verified_at`을 채운다. 새 계정은 확인된 것으로 만든다.
 6. 토큰을 **직접 URL에 싣지 않는다** — `_store_oauth_tokens(tokens)`가 `secrets.token_urlsafe(24)` 코드를 만들어 프로세스 내 dict `_oauth_codes`에 `(tokens, now+120초)`로 담고, `{FRONTEND_URL}/?oauth={code}`로 리다이렉트.
 
 `GET /api/auth/oauth/token?code=...` (`oauth_token_exchange`) → `_pop_oauth_tokens`가 pop+만료검사(1회용). 실패 시 400.
@@ -191,14 +192,14 @@ list 60s · dashboard 300s · correlation 300s · sector 300s · macro 300s · q
 2. `GET https://api.github.com/user` (`Authorization: token <access_token>`)
 3. `GET https://api.github.com/user/emails`
 
-이메일은 `primary && verified`인 것을 우선하고 없으면 `profile.email`로 폴백. 이후 흐름은 Google과 동일(`upsert_oauth_user(..., "github", str(profile["id"]))` → 코드 발급 → `/?oauth={code}`).
+이메일은 `primary && verified`인 것을 우선하고 없으면 `profile.email`로 폴백. 이후 흐름은 Google과 동일(`upsert_oauth_user(..., "github", str(profile["id"]), email_verified=…)` → 코드 발급 → `/?oauth={code}`). `email_verified`는 primary·verified 목록에서 고른 경우만 참이라, 프로필 이메일 폴백은 이미 이어진 회원의 로그인에만 쓰인다.
 
 실패 경로는 **전부 `?error=...`로 프론트에 되돌린다**(Google 콜백과 동형, B72 해소):
 `error` 쿼리 → `?error=oauth_denied`(state 검증보다 **먼저** 판정) · `access_token` 부재 → `?error=oauth_failed` ·
 `/user` 본문이 dict가 아니거나 `id`가 없음 → `?error=oauth_failed` · 이메일 확정 실패 → `?error=oauth_failed`.
 ⚠️ 이전 판은 「Google 콜백과 달리 `error` 쿼리 분기가 없다 — 거부하면 state 검증 단계에서 400이 난다」로 적혀 있었는데
 **지금은 거짓**이다. 판정은 응답 `status_code`가 아니라 **본문 형태**로 한다 — `/user/emails`만 실패하고 프로필
-이메일이 공개된 사용자는 여전히 로그인해야 하기 때문이다(그 폴백이 위 `next()`의 설계 의도).
+이메일이 공개된, 이미 이어진 회원은 여전히 로그인해야 하기 때문이다(그 폴백이 위 `next()`의 설계 의도).
 가드: `backend/tests/test_oauth_github_callback_guards.py`.
 
 ### 2.4 프론트 쪽 세션 처리
@@ -213,13 +214,13 @@ list 60s · dashboard 300s · correlation 300s · sector 300s · macro 300s · q
 
 `X-API-Key` 헤더 == `COWORK_API_KEY`면 sentinel user `"__api_key__"`로 통과(`backend/auth.py`). 상세는 §9.
 
-### 2.6 요청 레이트리밋 — login/register (`backend/services/rate_limit.py`, 신규)
+### 2.6 요청 레이트리밋 — login/register/confirm (`backend/services/rate_limit.py`)
 
-무인증 bcrypt 엔드포인트(`POST /api/auth/login`·`/register`)를 IP 슬라이딩 윈도우로 방어한다(ADR `260823-085145`, B20).
+무인증 bcrypt 엔드포인트(`POST /api/auth/login`·`/register/confirm`)와 메일을 보내는 `/register`를 슬라이딩 윈도우로 방어한다(ADR `260823-085145`, B20).
 
 - **키**: `CF-Connecting-IP` 헤더만 신뢰(`rate_limit.client_ip`). `X-Forwarded-For`는 공격자가 임의로 값을 넣어 버킷을 무한 생성해 리밋을 우회할 수 있어 쓰지 않는다 — 헤더가 없으면 `request.client.host`(전 사용자가 한 버킷 = 의도된 페일클로즈)로 폴백.
 - **상태**: 프로세스 전역 `OrderedDict[str, deque]`(`_MAX_KEYS=10_000`, LRU 축출) — DB나 Redis가 아니다.
-- **임계**(`routers/auth.py`): login `10회/5분`, register `3회/1시간`. 초과 시 `429` + `Retry-After`(초) 헤더.
+- **임계**(`routers/auth.py`): login `10회/5분`, register `3회/1시간`(IP마다, 그리고 받는 주소마다 — 대소문자 무시), register/confirm `10회/5분`. 초과 시 `429` + `Retry-After`(초) 헤더.
 - **동시성**: `login`/`register`가 sync `def`라 Starlette가 스레드풀에서 진짜 병렬 실행한다 — `check()`의 판정+기록 전체를 `threading.Lock`으로 감싸지 않으면 만료 경계 `IndexError`·과다허용·기록 소실이 재현된다(적대 검토가 스레드 barrier로 3종 모두 실증, task#337). bcrypt 호출은 락 진입 **전**에 끝나므로 락이 bcrypt를 직렬화하지는 않는다.
 - **단일 프로세스 가정**: `backend/Dockerfile`의 CMD에 `--workers`가 없어 uvicorn이 단일 프로세스로 뜨는 것에 의존한다. 워커를 늘리면 워커마다 독립 카운터를 가져 실효 임계가 워커 수만큼 곱해진다(`routers/auth.py`의 `_oauth_codes`와 같은 가정, §2.2).
 

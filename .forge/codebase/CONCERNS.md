@@ -30,7 +30,7 @@ mapped: 2026-10-10
 **이번 판에서 반증된 전제 3건** (지시문·직전 판이 참으로 놓았으나 코드가 다르게 말한다):
 1. `services/db.py::get_connection`은 **롤백 경로가 있다**(`except Exception: conn.rollback(); raise`). "정상 종료 시 커밋한다"는 맞지만 "롤백 전제 코드가 성립하지 않는다"는 **틀렸다** — §4.3.
 2. `short_sell_service`·`investor_service`·`lending_service`·`leverage_service`는 **delete-rewrite가 아니다**(전부 append-only upsert). 빈 fetch가 이미 안전한 no-op이다 — §1.4.
-3. 무인증 엔드포인트는 여전히 **정확히 9개**이고 전부 `routers/auth.py` 소속이며, `tests/test_no_public_reads.py`의 allowlist와 **양방향으로 일치**한다(드리프트 0) — §5.1.
+3. 무인증 엔드포인트는 **정확히 10개**이고 전부 `routers/auth.py` 소속이며, `tests/test_no_public_reads.py`의 allowlist와 **양방향으로 일치**한다(드리프트 0) — §5.1.
 
 ---
 
@@ -637,13 +637,13 @@ finally:
 
 ### 5.1 무인증 엔드포인트 — **이미 가드됨(드리프트 0)**
 
-전 라우터(`backend/routers/*.py` **20**개 = `main.py`의 `include_router` **20**건, 2026-08-22 재실측 — 옛 판의 "22개"는 산출 기준이 남아 있지 않다)의 route 데코레이터를 파싱해 4종 auth 의존성(`get_current_user`·`get_current_user_or_api_key`·`require_admin`·`require_admin_or_api_key`)과 대조한 결과 — **무인증 `/api` 엔드포인트는 정확히 9개, 전부 `routers/auth.py` 소속**이다:
+전 라우터(`backend/routers/*.py` **20**개 = `main.py`의 `include_router` **20**건, 2026-08-22 재실측 — 옛 판의 "22개"는 산출 기준이 남아 있지 않다)의 route 데코레이터를 파싱해 4종 auth 의존성(`get_current_user`·`get_current_user_or_api_key`·`require_admin`·`require_admin_or_api_key`)과 대조한 결과 — **무인증 `/api` 엔드포인트는 정확히 10개, 전부 `routers/auth.py` 소속**이다:
 
-`POST /api/auth/register`·`login`·`refresh`·`logout`, `GET /api/auth/oauth/google`·`google/callback`·`github`·`github/callback`·`token`. (+ `/api` 밖의 `GET|HEAD /health`.)
+`POST /api/auth/register`·`register/confirm`·`login`·`refresh`·`logout`, `GET /api/auth/oauth/google`·`google/callback`·`github`·`github/callback`·`token`. (+ `/api` 밖의 `GET|HEAD /health`.)
 
 **사용자·포트폴리오 데이터를 노출하는 무인증 엔드포인트는 0건이다.**
 
-`tests/test_no_public_reads.py`의 `ALLOWED_PUBLIC` frozenset이 정확히 이 9개이고, **양방향으로 강제한다**(신규 공개 라우트 금지 + stale 엔트리 금지). 게다가 `test_route_walk_is_not_silently_empty`가 `len(api_routes) > 100`을 단언해 **FastAPI 버전차로 route walk가 0건이 되며 게이트가 거짓 통과하는 실패 모드**(§9)까지 막는다. `tests/test_security_auth_gaps.py`가 override 없는 fresh app으로 실제 401을 확인한다(API 키 positive/negative 포함). ADR-0029.
+`tests/test_no_public_reads.py`의 `ALLOWED_PUBLIC` frozenset이 정확히 이 10개이고, **양방향으로 강제한다**(신규 공개 라우트 금지 + stale 엔트리 금지). 게다가 `test_route_walk_is_not_silently_empty`가 `len(api_routes) > 100`을 단언해 **FastAPI 버전차로 route walk가 0건이 되며 게이트가 거짓 통과하는 실패 모드**(§9)까지 막는다. `tests/test_security_auth_gaps.py`가 override 없는 fresh app으로 실제 401을 확인한다(API 키 positive/negative 포함). ADR-0029.
 
 **이 절은 재제기 금지 대상이다.** 아래 5.2~5.10은 게이팅이 아닌 축의 문제다.
 
@@ -679,7 +679,7 @@ finally:
 
 **옛 형태**: `backend/`에 `slowapi|ratelimit|rate_limit|limiter|throttle` 계열 애플리케이션 레이트리밋이 하나도 없었다(있던 것은 외부 제공자 보호용 아웃바운드 스로틀뿐: `agm.py::_DART_THROTTLE`, KIS/키움 sleep). `login`·`register`·`refresh`·`oauth_token_exchange` 어디에도 없어, `POST /api/auth/login`이 무제한 크리덴셜 스터핑(락아웃·백오프·CAPTCHA 없음)에 열려 있었고 `verify_password`의 **의도적으로 비싼 bcrypt**가 같은 무제한 엔드포인트를 CPU 고갈 DoS로 만들었다(계정 없이 가능한, 가장 싼 가용성 공격).
 
-**현 형태**: `services/rate_limit.py` 신설 — `routers/auth.py::login`/`::register`가 각 본문 첫 줄(bcrypt 호출 이전)에서 `_enforce_rate_limit`으로 IP 슬라이딩 윈도우를 판정한다(login 10회/5분·register 3회/1시간, 키는 `CF-Connecting-IP`만 신뢰). 초과 시 429+`Retry-After`, 판정-후-기록 전체를 `threading.Lock`으로 원자화. 근거: `.forge/adr/260823-085145-auth-rate-limit-in-process-cf-ip.md`(단일 프로세스 인메모리 가정 — `--workers` 추가 시 무효화됨을 ADR이 명시). 가드: `backend/tests/test_auth_rate_limit.py`(전체 이름에 `B20` 포함, 동시성 fault-injection 2건 포함).
+**현 형태**: `services/rate_limit.py` 신설 — `routers/auth.py::login`/`::register`/`::register_confirm`이 bcrypt 호출·메일 발송 이전에 `_enforce_rate_limit`으로 슬라이딩 윈도우를 판정한다(login 10회/5분·register 3회/1시간(IP·받는 주소)·register/confirm 10회/5분, IP 키는 `CF-Connecting-IP`만 신뢰). 초과 시 429+`Retry-After`, 판정-후-기록 전체를 `threading.Lock`으로 원자화. 근거: `.forge/adr/260823-085145-auth-rate-limit-in-process-cf-ip.md`(단일 프로세스 인메모리 가정 — `--workers` 추가 시 무효화됨을 ADR이 명시). 가드: `backend/tests/test_auth_rate_limit.py`(전체 이름에 `B20` 포함, 동시성 fault-injection 2건 포함).
 
 **잔여**: `POST /api/auth/refresh`·`GET /api/auth/oauth/token`은 여전히 무가드다 — 토큰이 `secrets.token_urlsafe(64)`/`(24)`라 추측은 비현실적이고 노출은 DB 부하뿐이라 ADR이 명시적으로 범위 밖으로 뒀다.
 
@@ -1327,7 +1327,7 @@ fire 훅은 실패해도 본 요청을 막지 않는다(의도). 잔여는 §6.2
 | `services/guru_scraper.py::save_guru_managers` | 그 심볼은 **존재하지 않는다**. 실제 writer는 `services/storage/schedule.py::save_guru_managers`이고 저장소에서 가드가 가장 촘촘한 함수다 |
 | `market_cache`는 `force=True` 배치 전까지 영구 서빙 | 전제는 맞으나 **어떤 배치도 `get_or_refresh`에 `force=True`를 넘기지 않는다** — 배치는 `_fetch_and_save_*`를 직접 부른다 — §6.3 |
 | "B27 랭킹 마켓 토글 레이스" | **닫혔다** — `Ranking.jsx::fetchPage`가 `genRef`를 `.then`·`.catch`·`.finally` 전부에서 검사한다 — §7.3 |
-| 무인증 엔드포인트가 리스크 표면 | 정확히 9개, 전부 `auth.py`, 사용자 데이터 노출 0건, allowlist 테스트와 드리프트 0 — §5.1 |
+| 무인증 엔드포인트가 리스크 표면 | 정확히 10개, 전부 `auth.py`, 사용자 데이터 노출 0건, allowlist 테스트와 드리프트 0 — §5.1 |
 | `services/analysis_service.py`가 NaN을 흘린다 | 내부에 `math.isfinite` 가드가 있다. 잔여는 sanitize 안전망 부재뿐(낮음) — §3.3 |
 
 **2026-08-22 증분 패스에서 추가로 반증된 것** — 둘 다 **이 문서 자신의 서술**이고, 성질이 같다(감사·인용 대상이 없어졌거나 패턴이 좁아 「0건」이 나왔다):

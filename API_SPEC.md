@@ -117,7 +117,12 @@
 }
 ```
 
-**Error `401`** — 잘못된 이메일/비밀번호
+**Error `401`** — 잘못된 이메일/비밀번호(비밀번호가 없는 소셜 전용 계정 포함)
+
+**Error `403`** — 비밀번호는 맞지만 이메일 확인 전인 계정. `POST /api/auth/register`로 확인 메일을 받아 `register/confirm`을 마쳐야 한다. 토큰은 나가지 않는다.
+```json
+{ "detail": "이메일 확인이 필요해요. 회원가입에서 확인 메일을 받아 주세요." }
+```
 
 **Error `429`** — 같은 IP(`CF-Connecting-IP`, 없으면 접속 IP)에서 5분에 10회 초과 시. `Retry-After`(초) 헤더 포함. 근거: ADR `260823-085145-auth-rate-limit-in-process-cf-ip`.
 
@@ -144,7 +149,7 @@ refresh_token을 반드시 이 값으로 덮어써야 한다. 옛 값을 계속 
 }
 ```
 
-**Error `401`** — 유효하지 않거나 만료된 refresh token(이미 사용된 토큰도 여기 포함된다 — 폐기됐으므로)
+**Error `401`** — 유효하지 않거나 만료된 refresh token(이미 사용된 토큰도 여기 포함된다 — 폐기됐으므로). 이메일 확인 전인 비밀번호 계정의 token도 401이며, 그 token은 폐기된다
 
 ---
 
@@ -196,7 +201,9 @@ Google OAuth 로그인 시작. Google 로그인 페이지로 리다이렉트.
 
 Google OAuth 콜백. 처리 후 `?oauth=<code>` 쿼리 파라미터와 함께 프론트엔드로 리다이렉트(토큰은 실리지 않는다 — 프론트가 그 code를 `GET /api/auth/oauth/token`으로 교환한다, 아래 참조).
 
-**실패 경로** — 프론트엔드로 `?error=<사유>` 리다이렉트하며 500을 내지 않는다. 사용자가 인가 화면에서 **취소**하면 `?error=oauth_denied`, 토큰교환이 `id_token`을 주지 못하거나 그 값이 JWT 형태가 아니면 `?error=oauth_failed`. `state` 서명 검증 실패만 `400`을 던진다.
+**실패 경로** — 프론트엔드로 `?error=<사유>` 리다이렉트하며 500을 내지 않는다. 사용자가 인가 화면에서 **취소**하면 `?error=oauth_denied`, 토큰교환이 `id_token`을 주지 못하거나 그 값이 JWT 형태가 아니면 `?error=oauth_failed`. 아직 이 구글 계정과 이어진 회원이 없는데 `id_token`의 `email_verified`가 참이 아니면 잇거나 만들지 않고 `?error=oauth_failed`. `state` 서명 검증 실패만 `400`을 던진다.
+
+**계정 연결** — 이미 이어진 회원은 그대로 로그인한다. 아니면 같은 이메일의 계정에 잇고, 없으면 만든다. 그 계정이 이메일 확인 전인 비밀번호 계정이면(이미 이어진 경우 포함) 비밀번호와 기존 refresh token을 지우고 확인된 계정으로 바꾼다. 확인된 계정의 비밀번호와 refresh token은 남는다.
 
 ---
 
@@ -210,7 +217,9 @@ GitHub OAuth 로그인 시작. GitHub 로그인 페이지로 리다이렉트.
 
 GitHub OAuth 콜백. 처리 후 `?oauth=<code>` 쿼리 파라미터와 함께 프론트엔드로 리다이렉트(토큰은 실리지 않는다 — 프론트가 그 code를 `GET /api/auth/oauth/token`으로 교환한다, 아래 참조).
 
-**실패 경로** — 구글 콜백과 같은 파라미터로 프론트엔드에 되돌리며 500을 내지 않는다. 인가 화면 **취소**는 `?error=oauth_denied`(이 판정이 `state` 검증보다 **먼저**다 — 취소 콜백엔 `code`가 없다). 토큰교환이 `access_token`을 주지 못한 경우 · 프로필 조회 응답이 성공 본문 형태가 아닌 경우 · 인증된 이메일을 확정하지 못한 경우는 모두 `?error=oauth_failed`. `state` 서명 검증 실패만 `400`을 던진다.
+**실패 경로** — 구글 콜백과 같은 파라미터로 프론트엔드에 되돌리며 500을 내지 않는다. 인가 화면 **취소**는 `?error=oauth_denied`(이 판정이 `state` 검증보다 **먼저**다 — 취소 콜백엔 `code`가 없다). 토큰교환이 `access_token`을 주지 못한 경우 · 프로필 조회 응답이 성공 본문 형태가 아닌 경우 · 이메일이 하나도 없는 경우 · 아직 이 GitHub 계정과 이어진 회원이 없는데 `/user/emails`에 primary이면서 verified인 주소가 없는 경우는 모두 `?error=oauth_failed`. `state` 서명 검증 실패만 `400`을 던진다.
+
+**계정 연결** — 구글 콜백과 같다.
 
 
 ### `GET /api/auth/oauth/token`

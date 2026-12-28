@@ -583,7 +583,7 @@ grep -rnE "List\[.*\] = Field\((default_factory=list|\[\])"          backend/rou
   FastAPI가 `enrich`를 ticker 값으로 라우팅하지 않는다.
 - **인증 게이팅** — 모든 `/api` 엔드포인트는 `backend/auth.py`의 4개 의존성 중 하나를 단다:
   `get_current_user`(75) · `require_admin`(46) · `get_current_user_or_api_key`(12) ·
-  `require_admin_or_api_key`(8). 예외는 `routers/auth.py`의 공개 9개뿐(ADR-0029).
+  `require_admin_or_api_key`(8). 예외는 `routers/auth.py`의 공개 10개뿐(ADR-0029).
   `backend/tests/test_no_public_reads.py`가 양방향 exact-match로 강제한다.
   ⚠️ `require_admin`은 **API 키를 거부**한다 — Cowork/스크립트가 키로 호출해야 하면
   게이트가 `require_admin_or_api_key`여야 한다.

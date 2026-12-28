@@ -347,6 +347,7 @@ def test_get_kospi_signal_empty_when_no_stored(monkeypatch):
 
 def test_refresh_preserves_stored_series_when_driver_fetch_fails(monkeypatch):
     from services.market_indicators import kospi_signal as ks
+    monkeypatch.setattr(ks, "_MAX_DAYS", 36500)  # 고정 날짜 픽스처가 보관 기간에 잘리지 않게
     stored = {"series": [{"date": "2026-07-01", "signal": "bullish", "composite_pct": 0.8,
                            "drivers": {}, "actual_gap_pct": 0.1, "actual_close_pct": 0.6, "hit": True}],
               "drivers_history": {"sp500": [], "nasdaq": [], "usdkrw": []}}
@@ -365,6 +366,7 @@ def test_refresh_saves_retro_fixed_hit_even_when_driver_fetch_fails(monkeypatch)
     """적대 리뷰 회귀: 드라이버 fetch 전량 실패 + pending 없음이어도, reconcile의
     retro-fix(레거시 밴드기준 hit→부호기준 재판정)로 hit이 바뀌면 저장돼야 한다."""
     from services.market_indicators import kospi_signal as ks
+    monkeypatch.setattr(ks, "_MAX_DAYS", 36500)  # 고정 날짜 픽스처가 보관 기간에 잘리지 않게
     # 레거시 밴드기준 hit=False였으나 부호기준(actual_close_pct=0.3>0, bullish)으론 True
     stored = {"series": [{"date": "2026-07-01", "signal": "bullish", "composite_pct": 0.8,
                            "drivers": {}, "actual_gap_pct": 0.1, "actual_close_pct": 0.3, "hit": False}],

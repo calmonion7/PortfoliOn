@@ -200,9 +200,9 @@ nav를 필터한다. **서버 게이팅이 아니라 표시 제어**다.
 (`services/db.py::query`는 "단일 SELECT"로 문서화돼 있지만 `RETURNING`이 붙은 변형문도 그 경로를
 탄다 — 이 함수를 읽기전용 커넥션·리드 리플리카로 돌리면 회전이 조용히 깨진다.)
 
-**레이트리밋**(task#337, B20 닫힘): `services/rate_limit.py`가 `login`·`register` **두 엔드포인트에만**
-적용되는 IP 슬라이딩 윈도우다(각 라우터 본문 첫 줄, bcrypt 호출 이전에 판정) — login 10회/5분·
-register 3회/1시간, 초과 시 429+`Retry-After`. 키는 `CF-Connecting-IP`만 신뢰한다(`X-Forwarded-For`는
+**레이트리밋**(task#337, B20 닫힘): `services/rate_limit.py`가 `login`·`register`·`register/confirm`에만
+적용되는 슬라이딩 윈도우다(bcrypt 호출·메일 발송 이전에 판정) — login 10회/5분·
+register 3회/1시간(IP·받는 주소마다)·register/confirm 10회/5분, 초과 시 429+`Retry-After`. 키는 `CF-Connecting-IP`만 신뢰한다(`X-Forwarded-For`는
 공격자가 위조해 버킷을 무한 생성할 수 있어 배제, 헤더 부재 시 `request.client.host`로 페일클로즈).
 인메모리 `OrderedDict`+`deque`(상한 도달 시 LRU 축출) + `threading.Lock`으로 판정-후-기록을 원자화한
 **단일 프로세스 가정** — uvicorn에 `--workers`가 없다는 전제에 의존하며, 워커를 늘리면 각 워커가
