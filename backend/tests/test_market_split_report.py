@@ -9,6 +9,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 from unittest.mock import patch
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from services import storage
@@ -228,6 +230,36 @@ def test_expected_date_no_exchange_ignores_skip_holidays(monkeypatch):
     monkeypatch.setattr(market_session, "is_session_day", _spy)
     assert storage.expected_report_date("KR") == "2026-09-25"
     assert called["is_session_day"] is False
+
+
+# US 배치(화~토 07:00 KST)는 전날 NYSE 세션을 박제한다 — 휴장은 리포트 날짜가 아니라
+# 세션 판정일(리포트 날짜 −1일)로 본다. 아래는 목킹 없이 실제 XNYS 캘린더·레지스트리를 쓴다.
+_TUE_TO_SAT = ["tue", "wed", "thu", "fri", "sat"]
+
+
+@pytest.mark.parametrize("now, expected", [
+    # 토 12/26 리포트의 세션은 성탄절(금) 휴장 → 목 12/24 세션을 박제한 12/25 리포트
+    (datetime(2026, 12, 28, 10, 0, tzinfo=_KST), "2026-12-25"),
+    (datetime(2026, 12, 26, 8, 0, tzinfo=_KST), "2026-12-25"),
+    # 평소 토요일 — 금요일 세션을 박제한 토요일 리포트
+    (datetime(2026, 12, 19, 8, 0, tzinfo=_KST), "2026-12-19"),
+    # Labor Day(월 9/7) 다음 날 → 금 9/4 세션을 박제한 토 9/5 리포트
+    (datetime(2026, 9, 8, 8, 0, tzinfo=_KST), "2026-09-05"),
+])
+def test_us_expected_date_judges_holiday_by_session_date(monkeypatch, now, expected):
+    monkeypatch.setattr(storage.dates, "_now_kst", lambda: now)
+    monkeypatch.setattr(storage.dates, "get_batch_schedule",
+                        lambda jid: {**_sched("07:00", days=_TUE_TO_SAT), "skip_holidays": True})
+    assert storage.expected_report_date("US") == expected
+
+
+def test_us_expected_date_skip_holidays_off_uses_weekday_only(monkeypatch):
+    """대조군 — 스위치 off면 세션이 휴장이어도 직전 스케줄 요일(토 12/26)."""
+    monkeypatch.setattr(storage.dates, "_now_kst",
+                        lambda: datetime(2026, 12, 28, 10, 0, tzinfo=_KST))
+    monkeypatch.setattr(storage.dates, "get_batch_schedule",
+                        lambda jid: {**_sched("07:00", days=_TUE_TO_SAT), "skip_holidays": False})
+    assert storage.expected_report_date("US") == "2026-12-26"
 
 
 def test_watchlist_add_us_uses_us_expected_date(monkeypatch):
