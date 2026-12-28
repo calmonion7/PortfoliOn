@@ -23,6 +23,7 @@ def expected_report_date(market: str) -> str:
     """해당 시장(KR/US) 배치의 '기대 리포트 날짜'(YYYY-MM-DD)를 KST now 기준으로 계산.
 
     오늘이 스케줄 요일이고 배치 시각이 지났으면 오늘, 아니면 직전 스케줄 영업일.
+    휴장은 세션 판정일로 본다(US는 리포트 날짜 −1일의 세션).
     스케줄 disabled/요일없음/미시드면 today를 반환(거짓 '미생성' 방지)."""
     from datetime import timedelta
     job_id = _REPORT_BATCH_BY_MARKET.get(market, "daily_report_us")
@@ -48,7 +49,8 @@ def expected_report_date(market: str) -> str:
             continue
         if i == 0 and not past_today:
             continue
-        if exchange and not market_session.is_session_day(exchange, d):
+        if exchange and not market_session.is_session_day(
+                exchange, market_session.session_date_for(job_id, now - timedelta(days=i))):
             continue
         return d.strftime("%Y-%m-%d")
     return today.strftime("%Y-%m-%d")
