@@ -225,9 +225,9 @@ backend/
 
 ### 2.1 의존성 (`frontend/package.json`)
 
-**runtime**: `react` ^19.2.5 · `react-dom` ^19.2.5 · `react-router-dom` ^7.14.2 · `axios` ^1.16.0 · `recharts` ^3.8.1. **그게 전부다** — UI 프레임워크·CSS-in-JS·상태관리 라이브러리 없음(**plain CSS**, TailwindCSS 아님).
+**runtime**: `react` ^19.2.5 · `react-dom` ^19.2.5 · `react-router-dom` ^7.18.5 · `axios` ^1.22.0 · `recharts` ^3.8.1. **그게 전부다** — UI 프레임워크·CSS-in-JS·상태관리 라이브러리 없음(**plain CSS**, TailwindCSS 아님).
 
-**dev**: `vite` ^8.0.10 · `@vitejs/plugin-react` ^6 · `vite-plugin-pwa` ^1.3.0 · `vitest` ^4.1.9 · `jsdom` ^29 · `@testing-library/react` ^16.3.2 · `@testing-library/jest-dom` ^6 · `eslint` ^10 + `@eslint/js` + `eslint-plugin-react-hooks` ^7 + `eslint-plugin-react-refresh` + `globals` · `@types/react*`.
+**dev**: `vite` ^8.1.7 · `@vitejs/plugin-react` ^6 · `vite-plugin-pwa` ^1.3.0 · `vitest` ^4.1.12 · `jsdom` ^29 · `@testing-library/react` ^16.3.2 · `@testing-library/jest-dom` ^6 · `eslint` ^10.15.0 + `@eslint/js` + `eslint-plugin-react-hooks` ^7 + `eslint-plugin-react-refresh` + `globals` · `@types/react*`.
 
 스크립트: `dev`(vite) · `build`(vite build) · `test`(vitest run) · `lint`(eslint .) · `preview`.
 

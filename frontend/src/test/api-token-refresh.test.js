@@ -2,6 +2,7 @@
 // 관례: window.location은 back-to-login-guard.test.jsx와 같은 stubGlobal 통째 교체
 // (jsdom의 location.replace가 non-writable이라 spyOn 불가).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { AxiosError } from 'axios'
 import api from '../api'
 
 let replaceSpy
@@ -156,5 +157,32 @@ describe('api.js 401 반사적 단일비행 갱신 (B9)', () => {
     expect(requestSpy.mock.calls[0][0].headers.Authorization).toBe('Bearer aX')
     expect(replaceSpy).not.toHaveBeenCalled()
     expect(localStorage.getItem('refresh_token')).toBe('rX') // 다른 탭 값 보존 — 덮어쓰지 않음
+  })
+
+  // 위 케이스들은 handlers[0].rejected를 직접 부르고 api.request를 가짜로 바꿔서, axios가 재시도
+  // 설정을 복사할 때 _retried·새 헤더·baseURL을 어떻게 다루는지 보지 못한다. 여기만 adapter를
+  // 갈아끼워 실제 axios를 태운다 — _retried가 복사에서 사라지면 401이 끝없이 되풀이된다.
+  it('실제 axios 경유 — 재시도는 상대경로·새 토큰으로 1회뿐이고, 또 401이면 로그아웃한다', async () => {
+    localStorage.setItem('access_token', 'a1')
+    localStorage.setItem('refresh_token', 'r1')
+    mockRefreshOk('a2', 'r2')
+    const sent = []
+    const adapter = async (config) => {
+      sent.push({ uri: api.getUri(config), auth: config.headers.get('Authorization') })
+      // _retried가 사라졌을 때 무한 루프로 멈추지 않고 아래 단언에서 실패하게 한다.
+      if (sent.length > 3) return { status: 200, data: 'loop', headers: {}, config }
+      throw new AxiosError('401', AxiosError.ERR_BAD_REQUEST, config, null, { status: 401, config })
+    }
+
+    await expect(api.get('/api/foo', { adapter })).rejects.toMatchObject({ response: { status: 401 } })
+
+    expect(sent).toEqual([
+      { uri: '/api/foo', auth: 'Bearer a1' },
+      { uri: '/api/foo', auth: 'Bearer a2' },
+    ])
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(replaceSpy).toHaveBeenCalledTimes(1)
+    expect(replaceSpy).toHaveBeenCalledWith('/')
+    expect(localStorage.getItem('access_token')).toBeNull()
   })
 })
