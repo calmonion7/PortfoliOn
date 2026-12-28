@@ -265,12 +265,14 @@ def add_stock(stock: Stock, background_tasks: BackgroundTasks, user_id: str = De
         (stock.ticker.upper(), target_date),
     )
     if not existing:
+        # 스냅샷은 모두가 함께 본다 — 요청이 아니라 저장된 공용 행(분석·경쟁사)으로 만든다
+        stored = find_ticker(storage.get_stocks(user_id), stock.ticker) or {"competitors": stock.competitors}
         stock_dict = {
+            **stored,
             "ticker": stock.ticker.upper(),
             "name": name,
             "market": stock.market,
             "exchange": stock.exchange,
-            "competitors": stock.competitors,
             "security_type": stock.security_type,
             "_target_date": target_date,
         }

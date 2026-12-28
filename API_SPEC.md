@@ -605,7 +605,7 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
 | `avg_cost` | float | ✅ | 평균 매입 단가 |
 | `target_price` | float\|null | ❌ | 사용자 목표가(익절, native 통화, 기본값: `null`) — 애널리스트 컨센서스 목표가와 별개 |
 | `stop_price` | float\|null | ❌ | 사용자 손절가(native 통화, 기본값: `null`) |
-| `competitors` | string[] | ❌ | 경쟁사 티커 목록 (기본값: `[]`). 티커 형식인 것만 대문자로 남기고 나머지는 버린다 |
+| `competitors` | string[] | ❌ | 경쟁사 티커 목록 (기본값: `[]`). 티커 형식인 것만 대문자로 남기고 나머지는 버린다. 비어 있으면 저장된 목록을 유지한다 |
 | `market` | string | ❌ | 시장 구분 `US`\|`KR` (기본값: `"US"`) |
 | `exchange` | string | ❌ | KR 거래소 접미사 `KS`\|`KQ`(yfinance/키움 심볼용, 기본값: `""`). 영문 0~10자가 아니면 빈 값이 된다 |
 | `security_type` | string | ❌ | 증권 유형 `EQUITY`\|`ETF` (기본값: `"EQUITY"`) — `ETF`면 컨센서스 백필 없이 리포트만 생성 |
@@ -963,7 +963,7 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
 |------|------|------|------|
 | `ticker` | string | ✅ | 종목 코드 (strip·자동 대문자 변환, `^[A-Za-z0-9.\-]{1,15}$` 형식 검증 — 공백/잡문자/빈값/과길이 거부) |
 | `name` | string | ❌ | 받기만 하고 저장하지 않는다. 종목명은 시세 제공처의 공식 이름이고, 얻지 못하면 티커다 |
-| `competitors` | string[] | ❌ | 경쟁사 티커 목록. 티커 형식인 것만 대문자로 남기고 나머지는 버린다 |
+| `competitors` | string[] | ❌ | 경쟁사 티커 목록. 티커 형식인 것만 대문자로 남기고 나머지는 버린다. 비어 있으면 저장된 목록을 유지한다 |
 | `market` | string | ❌ | `US`\|`KR` (기본값: `"US"`) |
 | `exchange` | string | ❌ | KR 거래소 접미사. 영문 0~10자가 아니면 빈 값이 된다 (기본값: `""`) |
 | `security_type` | string | ❌ | `EQUITY`\|`ETF` (기본값: `"EQUITY"`) |

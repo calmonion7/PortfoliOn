@@ -69,7 +69,7 @@ def save_stocks(user_id: str, stocks: list[dict]) -> None:
                     ON CONFLICT (ticker) DO UPDATE SET
                         name=CASE WHEN EXCLUDED.name IS NULL OR EXCLUDED.name = EXCLUDED.ticker THEN tickers.name ELSE EXCLUDED.name END,
                         market=EXCLUDED.market, exchange=EXCLUDED.exchange,
-                        competitors=EXCLUDED.competitors,
+                        competitors=CASE WHEN EXCLUDED.competitors = '[]'::jsonb THEN tickers.competitors ELSE EXCLUDED.competitors END,
                         is_etf=tickers.is_etf OR EXCLUDED.is_etf
                     """,
                     (

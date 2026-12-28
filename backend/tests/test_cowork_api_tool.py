@@ -38,15 +38,15 @@ RESPONSES = {
     "/api/report/ZZCHECK/2026-01-02": {
         "ticker": "ZZCHECK", "date": "2026-01-02", "enriched_at": None,
         "summary": {"ticker": "ZZCHECK", "name": MEMO, "moat": MEMO, "growth_plan": MEMO, "exchange": MEMO,
-                    "market": "US", "price": 10.5, "risks": "환율", "competitors_data": COMPETITORS}},
+                    "market": MEMO, "price": 10.5, "risks": "환율", "competitors_data": COMPETITORS}},
     "/api/analyst-reports": {"reports": [{"ticker": "ZZCHECK", "published_date": "2026-01-02",
-                                          "title": "한줄 논지", "name": MEMO, "market": "US", "format": 2}]},
+                                          "title": "한줄 논지", "name": MEMO, "market": MEMO, "format": 2}]},
     "/api/analyst-reports/ZZCHECK": {"ticker": "ZZCHECK", "reports": [
-        {"ticker": "ZZCHECK", "published_date": "2026-01-02", "title": "한줄 논지", "name": MEMO}]},
+        {"ticker": "ZZCHECK", "published_date": "2026-01-02", "title": "한줄 논지", "name": MEMO, "market": MEMO}]},
     "/api/analyst-reports/ZZCHECK/2026-01-02": {
         "ticker": "ZZCHECK", "published_date": "2026-01-02", "title": "한줄 논지", "name": MEMO,
-        "lenses": [{"id": 1, "signal": "go"}],
-        "data": {"name": MEMO, "price": 10.5, "competitors": COMPETITORS}},
+        "market": MEMO, "lenses": [{"id": 1, "signal": "go"}],
+        "data": {"name": MEMO, "market": MEMO, "price": 10.5, "competitors": COMPETITORS}},
     "/api/tech-reports": {"reports": [{"slug": "smr", "title": "리드 문장"}], "topics": []},
     "/api/tech-reports/smr": {"slug": "smr", "reports": [{"slug": "smr", "title": "리드 문장"}]},
 }
@@ -237,11 +237,27 @@ def test_reads_keep_only_needed_fields(app, env_file):
         "ZZCHECK": {"date": "2026-01-02", "category": "holdings", "market": "US"},
         "ZZOTHER": {"date": None, "category": "watchlist", "market": "KR"}}
     summary = got["/api/report/ZZCHECK/2026-01-02"]["summary"]
-    assert summary == {"ticker": "ZZCHECK", "name": OFFICIAL, "market": "US", "price": 10.5, "risks": "환율",
+    assert summary == {"ticker": "ZZCHECK", "name": OFFICIAL, "market": None, "price": 10.5, "risks": "환율",
                        "competitors_data": COMPETITORS[:2]}
+    for path in ("/api/analyst-reports", "/api/analyst-reports/ZZCHECK"):
+        assert got[path]["reports"][0]["market"] is None
     detail = got["/api/analyst-reports/ZZCHECK/2026-01-02"]
+    assert detail["market"] is None
     assert detail["title"] == "한줄 논지" and detail["lenses"] == [{"id": 1, "signal": "go"}]
-    assert detail["data"] == {"name": OFFICIAL, "price": 10.5, "competitors": COMPETITORS[:2]}
+    assert detail["data"] == {"name": OFFICIAL, "market": None, "price": 10.5, "competitors": COMPETITORS[:2]}
+
+
+@pytest.mark.parametrize("market", ["US", "KR"])
+def test_reads_keep_known_market(app, env_file, market):
+    snapshot, detail = "/api/report/ZZCHECK/2026-01-02", "/api/analyst-reports/ZZCHECK/2026-01-02"
+    lists = ["/api/analyst-reports", "/api/analyst-reports/ZZCHECK"]
+    app.override[snapshot] = (200, {}, {"ticker": "ZZCHECK", "summary": {"market": market}})
+    app.override[detail] = (200, {}, {"ticker": "ZZCHECK", "market": market, "data": {"market": market}})
+    for path in lists:
+        app.override[path] = (200, {}, {"reports": [{"ticker": "ZZCHECK", "market": market}]})
+    got = [json.loads(t) for _, t in _calls(app, env_file, [_get(p) for p in (snapshot, detail, *lists)])]
+    assert [got[0]["summary"]["market"], got[1]["market"], got[1]["data"]["market"],
+            *(g["reports"][0]["market"] for g in got[2:])] == [market] * 5
 
 
 def test_snapshot_without_own_row_uses_ticker_as_name(app, env_file):

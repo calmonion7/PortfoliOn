@@ -77,12 +77,16 @@ def _market(value):
     return value if value in ("US", "KR") else None
 
 
+def _without(data, *keys):
+    """keys를 빼고, market 칸이 있으면 US·KR만 남긴다."""
+    return {k: _market(v) if k == "market" else v for k, v in data.items() if k not in keys}
+
+
 def _official(data, peers_key, ticker):
     """이름을 자사 행의 시세 제공처 이름(없으면 티커)으로 바꾸고, 티커 형식이 아닌 비교 행은 버린다."""
     peers = [p for p in data.get(peers_key) or [] if _is_ticker(p.get("ticker"))]
     own = next((p.get("name") for p in peers if p.get("is_self")), None)
-    kept = {k: v for k, v in data.items() if k not in ("moat", "growth_plan", "exchange")}
-    return {**kept, "name": own or ticker, peers_key: peers}
+    return {**_without(data, "moat", "growth_plan", "exchange"), "name": own or ticker, peers_key: peers}
 
 
 def _clean_stocks(data):
@@ -102,12 +106,11 @@ def _clean_snapshot(data):
 
 
 def _clean_analyst_list(data):
-    return {**data, "reports": [{k: v for k, v in r.items() if k != "name"} for r in data["reports"]]}
+    return {**data, "reports": [_without(r, "name") for r in data["reports"]]}
 
 
 def _clean_analyst_detail(data):
-    kept = {k: v for k, v in data.items() if k != "name"}
-    return {**kept, "data": _official(data["data"], "competitors", data["ticker"])}
+    return {**_without(data, "name"), "data": _official(data["data"], "competitors", data["ticker"])}
 
 
 def _clean(path, data):

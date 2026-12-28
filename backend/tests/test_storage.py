@@ -172,6 +172,14 @@ def test_save_stocks_leaves_analysis_fields_untouched():
     assert sql.count("%s") == len(params)
 
 
+def test_save_stocks_keeps_stored_competitors_when_list_is_empty():
+    """경쟁사 목록 없이 추가하면 저장된 공용 목록을 유지한다."""
+    sql, params = _capture_save_stocks({"ticker": "AAPL", "name": "Apple", "market": "US", "competitors": []})
+    assert "[]" in params
+    assert ("competitors=CASE WHEN EXCLUDED.competitors = '[]'::jsonb "
+            "THEN tickers.competitors ELSE EXCLUDED.competitors END") in sql
+
+
 # ── save_holdings / save_stocks: 종목명 ticker 클로버 방어 (stock-name-ticker-revert-fix) ──
 
 def _capture_save_holdings(holding: dict):

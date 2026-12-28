@@ -22,6 +22,8 @@ client = TestClient(app)
 FREE_TEXT = "ZZ자유롭게 쓴 글"
 OFFICIAL = "ZZCheck Holdings"
 STORED = {"ticker": "ZZCHECK", "name": OFFICIAL, "competitors": [], "market": "US", "exchange": ""}
+ANALYSIS = {k: f"저장된 {k}" for k in ("moat", "growth_plan", "risks", "recent_disclosures", "insights",
+                                     "key_resource", "competitor_edge", "market_outlook")}
 both = pytest.mark.parametrize("path", ["portfolio", "watchlist"])
 
 
@@ -31,8 +33,10 @@ def _body(**over):
             "moat": FREE_TEXT, "growth_plan": FREE_TEXT, "market": "US", "exchange": "", **over}
 
 
-def _request(method, path, body, *, tracked=False, quote=None):
-    """바깥(시세·DB·리포트 생성)만 막고 실제 라우터를 태운다. resolve_name은 진짜를 쓴다."""
+def _request(method, path, body, *, tracked=False, quote=None, stored=None):
+    """바깥(시세·DB·리포트 생성)만 막고 실제 라우터를 태운다. resolve_name은 진짜를 쓴다.
+
+    stored를 주면 공용 자료에 이미 있던 종목이다 — 저장(save_stocks) 뒤의 목록에 그 행이 보인다."""
     mod = f"routers.{path}"
     holdings = [{"ticker": "ZZCHECK", "quantity": 1, "avg_cost": 1.0}] if tracked and path == "portfolio" else []
     watch = ["ZZCHECK"] if tracked and path == "watchlist" else []
@@ -42,15 +46,18 @@ def _request(method, path, body, *, tracked=False, quote=None):
             return st.enter_context(patch(target, **kw))
         p(f"{mod}.storage.get_holdings", return_value=holdings)
         p(f"{mod}.storage.get_watchlist_tickers", return_value=watch)
-        p(f"{mod}.storage.get_stocks", return_value=[dict(STORED)] if tracked else [])
+        rows = [dict(STORED)] if tracked else []
+        p(f"{mod}.storage.get_stocks", side_effect=lambda _: list(rows))
         p(f"{mod}.storage.expected_report_date", return_value="2026-01-02")
         p(f"{mod}.storage.save_watchlist_tickers")
         p(f"{mod}.cache_svc.invalidate_portfolio_caches")
         p(f"{mod}.db_query", return_value=[])
-        m.save_stocks = p(f"{mod}.storage.save_stocks")
+        m.save_stocks = p(f"{mod}.storage.save_stocks",
+                          side_effect=lambda *_: rows.extend([stored] if stored else []))
         m.save_holdings = p(f"{mod}.storage.save_holdings")
         m.update_meta = p(f"{mod}.storage.update_ticker_meta")
         m.generate = p(f"{mod}._generate_with_consensus")
+        m.generate_etf = p(f"{mod}._generate_etf_report")
         m.get_quote = p("services.market.get_quote",
                         return_value={"name": OFFICIAL} if quote is None else quote)
         url = f"/api/{path}" + ("" if method == "post" else "/ZZCHECK")
@@ -68,6 +75,19 @@ def test_add_uses_official_name_and_no_request_text(path):
     for sent in (saved, report_arg, m.resp.json()):
         assert FREE_TEXT not in json.dumps(sent, ensure_ascii=False)
         assert not {"moat", "growth_plan"} & sent.keys()
+
+
+@both
+@pytest.mark.parametrize("security_type,generator", [("EQUITY", "generate"), ("ETF", "generate_etf")])
+def test_add_builds_report_from_stored_analysis_and_competitors(path, security_type, generator):
+    stored = {**STORED, **ANALYSIS, "name": "ZZ옛 이름", "competitors": ["ZZPEER"]}
+    m = _request("post", path, _body(competitors=[], security_type=security_type), stored=stored)
+    assert m.resp.status_code == 201
+    report_arg = getattr(m, generator).call_args[0][0]
+    assert {k: report_arg.get(k) for k in ANALYSIS} == ANALYSIS
+    assert report_arg["competitors"] == ["ZZPEER"]
+    assert report_arg["name"] == OFFICIAL
+    assert (report_arg["security_type"], report_arg["_target_date"]) == (security_type, "2026-01-02")
 
 
 @both
