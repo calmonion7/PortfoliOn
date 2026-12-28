@@ -194,3 +194,19 @@ def test_opus_body_is_narrowed_to_publishable_fields(mod):
     out = mod.normalize_opus(row, lane="tech")
     assert "data" not in out["body"] and "slug" not in out["body"]
     assert out["body"]["title"] == "T" and out["body"]["players"] == [{"name": "P"}]
+
+
+# ── 멈춘 실험 도구: 세션을 띄우지 않는다 ─────────────────────────────
+
+@pytest.mark.parametrize("call", [
+    lambda m, d: m.fire("tech", "smr", "muse", "opus", d / "muse", "k"),
+    lambda m, d: m.fire_h1("tech", "smr", d / "h1", "k", d / "muse.json"),
+], ids=["fire", "fire_h1"])
+def test_fire_is_stopped_before_spawning(mod, monkeypatch, tmp_path, call):
+    spawned = []
+    monkeypatch.setattr(mod.subprocess, "Popen", lambda *a, **k: spawned.append(a))
+    (tmp_path / "muse.json").write_text(json.dumps({"body": {"title": "T"}}))
+    with pytest.raises(RuntimeError, match="실행 중단"):
+        call(mod, tmp_path)
+    assert spawned == []
+    assert [p.name for p in tmp_path.iterdir()] == ["muse.json"]
