@@ -55,24 +55,45 @@
 
 ### `POST /api/auth/register`
 
-이메일/비밀번호로 신규 회원가입.
+이메일 가입 요청. 확인 메일만 보내고 **계정은 만들지 않는다** — 메일의 링크(`{FRONTEND_URL}/#signup=<토큰>`, 30분)를 열어 `POST /api/auth/register/confirm`으로 비밀번호를 정해야 계정이 생긴다. 이메일 확인 전인 비밀번호 계정도 같은 방법으로 확인받는다.
 
 **Request Body**
 ```json
 {
-  "email": "user@example.com",
+  "email": "user@example.com"
+}
+```
+
+**Response `202`**
+```json
+{ "message": "Verification email sent" }
+```
+
+**Error `400`** — 이메일 형식이 아니거나(주소 하나만 받는다), 이미 가입된 이메일(확인된 계정·소셜 전용 계정)
+
+**Error `429`** — 같은 IP(`CF-Connecting-IP`, 없으면 접속 IP)에서 1시간에 3회 초과, 또는 같은 받는 주소(대소문자 무시)로 1시간에 3회 초과 시. `Retry-After`(초) 헤더 포함. 근거: ADR `260823-085145-auth-rate-limit-in-process-cf-ip`.
+
+**Error `503`** — 메일 발송이 설정되지 않았거나 실패
+
+---
+
+### `POST /api/auth/register/confirm`
+
+확인 메일의 토큰으로 비밀번호를 정하고 로그인한다. 계정이 없으면 만들고, 이메일 확인 전인 비밀번호 계정이면 `id`를 유지한 채 비밀번호를 바꾸고 옛 refresh token을 모두 지운다. 그 밖의 계정은 바뀌지 않는다.
+
+**Request Body**
+```json
+{
+  "token": "eyJ...",
   "password": "secret"
 }
 ```
 
-**Response `201`**
-```json
-{ "message": "registered" }
-```
+**Response `200`** — `POST /api/auth/login`과 같다.
 
-**Error `400`** — 이미 존재하는 이메일
+**Error `400`** — 토큰이 만료·변조됐거나 이미 사용됨
 
-**Error `429`** — 같은 IP(`CF-Connecting-IP`, 없으면 접속 IP)에서 1시간에 3회 초과 시. `Retry-After`(초) 헤더 포함. 근거: ADR `260823-085145-auth-rate-limit-in-process-cf-ip`.
+**Error `429`** — 같은 IP에서 5분에 10회 초과 시. `Retry-After`(초) 헤더 포함.
 
 ---
 

@@ -1,5 +1,7 @@
 # backend/services/rate_limit.py
-"""무인증 bcrypt 엔드포인트(login/register)용 IP 슬라이딩 윈도우 레이트리밋.
+"""무인증 엔드포인트(login/register/register-confirm)용 슬라이딩 윈도우 레이트리밋.
+
+IP마다 세고, 메일을 보내는 register는 받는 주소마다도 센다.
 
 ⚠️ 단일 프로세스 가정: `backend/Dockerfile`의 CMD에 `--workers`가 없어 uvicorn이
 단일 프로세스로 뜬다. 이 모듈의 인메모리 카운터는 그 가정에 의존해 정확하다 —

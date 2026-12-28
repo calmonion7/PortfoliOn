@@ -2,7 +2,9 @@
 from __future__ import annotations
 import hashlib
 import hmac
+import logging
 import os
+import re
 import secrets
 from urllib.parse import urlencode
 
@@ -15,19 +17,30 @@ from starlette.requests import Request
 from auth import get_current_user
 from services import auth_service
 from services import db as db_service
+from services import mailer
 from services import rate_limit
 
 import time
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
-# B20 — bcrypt(login/register) DoS 방어 임계. 근거: .forge/adr/260823-085145-auth-rate-limit-in-process-cf-ip.md
+# B20 — bcrypt(login/confirm)·메일 발송(register) 남용 방어 임계. 근거: .forge/adr/260823-085145-auth-rate-limit-in-process-cf-ip.md
 _LOGIN_LIMIT, _LOGIN_WINDOW_S = 10, 300.0
-_REGISTER_LIMIT, _REGISTER_WINDOW_S = 3, 3600.0
+_REGISTER_LIMIT, _REGISTER_WINDOW_S = 3, 3600.0  # IP마다, 그리고 받는 주소마다
+_CONFIRM_LIMIT, _CONFIRM_WINDOW_S = 10, 300.0
+
+# 주소 하나만 받는다(이름·목록·줄바꿈 없이). 브라우저의 type=email 과 같은 글자 집합에 점 있는 도메인.
+_EMAIL_RE = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
+_EMAIL_MAX = 254
 
 
-def _enforce_rate_limit(request: Request, scope: str, limit: int, window_s: float) -> None:
-    retry_after = rate_limit.check(f"{scope}:{rate_limit.client_ip(request)}", limit, window_s)
+def _enforce_rate_limit(
+    request: Request, scope: str, limit: int, window_s: float, key: str | None = None
+) -> None:
+    """key를 주지 않으면 클라이언트 IP마다 센다."""
+    retry_after = rate_limit.check(f"{scope}:{key or rate_limit.client_ip(request)}", limit, window_s)
     if retry_after is not None:
         raise HTTPException(
             status_code=429,
@@ -92,6 +105,10 @@ class LoginRequest(BaseModel):
 
 class RegisterRequest(BaseModel):
     email: str
+
+
+class RegisterConfirmRequest(BaseModel):
+    token: str
     password: str
 
 
@@ -99,14 +116,43 @@ class RefreshRequest(BaseModel):
     refresh_token: str
 
 
-@router.post("/register", status_code=201)
+@router.post("/register", status_code=202)
 def register(req: RegisterRequest, request: Request):
+    """확인 메일만 보낸다. 계정은 메일의 링크를 연 뒤 register_confirm이 만든다."""
+    if len(req.email) > _EMAIL_MAX or not _EMAIL_RE.fullmatch(req.email):
+        raise HTTPException(400, "이메일 주소를 다시 확인해 주세요.")
     _enforce_rate_limit(request, "register", _REGISTER_LIMIT, _REGISTER_WINDOW_S)
-    if auth_service.get_user_by_email(req.email):
+    user = auth_service.get_user_by_email(req.email)
+    if user and not auth_service.needs_email_verification(user):
         raise HTTPException(400, "Email already registered")
-    user = auth_service.create_user(req.email, req.password)
+    _enforce_rate_limit(
+        request, "register-to", _REGISTER_LIMIT, _REGISTER_WINDOW_S, key=req.email.lower()
+    )
+    # 토큰은 # 뒤에 둔다 — 브라우저가 서버로 보내지 않아 접속 기록에 남지 않는다.
+    link = f"{os.environ['FRONTEND_URL']}/#signup={auth_service.make_signup_token(req.email)}"
+    try:
+        mailer.send_mail(
+            req.email,
+            "PortfoliOn 이메일 확인",
+            "아래 링크를 열어 비밀번호를 정하면 PortfoliOn을 쓸 수 있어요. 링크는 30분 동안만 열려요.\n\n"
+            f"{link}\n\n"
+            "직접 요청하지 않았다면 링크를 열지 말고 이 메일을 지워 주세요.\n",
+        )
+    except mailer.MailError:
+        logger.exception("가입 확인 메일을 보내지 못했다")
+        raise HTTPException(503, "지금은 확인 메일을 보낼 수 없어요. 잠시 뒤 다시 시도해 주세요.")
+    return {"message": "Verification email sent"}
+
+
+@router.post("/register/confirm")
+def register_confirm(req: RegisterConfirmRequest, request: Request):
+    _enforce_rate_limit(request, "register-confirm", _CONFIRM_LIMIT, _CONFIRM_WINDOW_S)
+    email = auth_service.read_signup_token(req.token)
+    user = auth_service.confirm_signup(email, req.password) if email else None
+    if not user:
+        raise HTTPException(400, "링크가 만료됐거나 이미 사용됐어요. 로그인하거나 회원가입에서 확인 메일을 다시 받아 주세요.")
     auth_service.apply_default_permissions(str(user["id"]))
-    return {"message": "Registered successfully"}
+    return auth_service.issue_tokens(str(user["id"]))
 
 
 @router.post("/login")

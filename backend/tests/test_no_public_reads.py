@@ -1,4 +1,4 @@
-"""ADR-0029 회귀 게이트 — 무인증 `/api` 엔드포인트는 auth.py 공개 9개뿐 (task#233).
+"""ADR-0029 회귀 게이트 — 무인증 `/api` 엔드포인트는 auth.py 공개 10개뿐 (task#233).
 
 라이브 `app` 배선을 본다(AST/데코레이터 파싱 아님) — 각 엔드포인트 함수 파라미터 default가
 `Depends(...)`이고 그 dependency가 4개 인증 의존성 중 하나인지, 그리고 라우트 수준
@@ -23,10 +23,11 @@ AUTH_DEPS = {
     auth.require_admin_or_api_key,
 }
 
-# 정당한 공개 엔드포인트 — 로그인 자체(register/login/refresh/logout)와 OAuth 플로우.
+# 정당한 공개 엔드포인트 — 로그인 자체(register/confirm/login/refresh/logout)와 OAuth 플로우.
 # 이 목록에 추가하려면 ADR-0029를 먼저 개정할 것.
 ALLOWED_PUBLIC = frozenset({
     ("POST", "/api/auth/register"),
+    ("POST", "/api/auth/register/confirm"),
     ("POST", "/api/auth/login"),
     ("POST", "/api/auth/refresh"),
     ("POST", "/api/auth/logout"),

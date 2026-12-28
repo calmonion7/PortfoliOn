@@ -6,13 +6,15 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 import bcrypt as _bcrypt
-from jose import jwt
+from jose import JWTError, jwt
 from psycopg2.extras import RealDictCursor
 
 from services.db import get_connection, query, execute
 
 _ACCESS_EXPIRE = timedelta(hours=1)
 _REFRESH_EXPIRE = timedelta(days=30)
+_SIGNUP_EXPIRE = timedelta(minutes=30)
+_SIGNUP_PURPOSE = "signup"
 
 
 def _secret() -> str:
@@ -58,12 +60,28 @@ def apply_default_permissions(user_id: str) -> None:
         )
 
 
-def create_user(email: str, password: str | None = None) -> dict:
-    rows = query(
-        "INSERT INTO users (email, password_hash) VALUES (%s, %s) RETURNING *",
-        (email, hash_password(password) if password else None),
-    )
-    return rows[0]
+def confirm_signup(email: str, password: str) -> dict | None:
+    """메일 확인을 마친 이메일로 계정을 만들거나, 확인 전인 비밀번호 계정이면 되찾는다(id는 그대로).
+
+    확인된 계정과 소셜 전용 계정은 건드리지 않고 None을 돌려준다. 그 판정은 upsert 한 문장 안에서 한다 —
+    따로 읽고 쓰면 같은 링크가 동시에 두 번 쓰일 수 있다.
+    """
+    password_hash = hash_password(password)  # 느리다 — 커넥션을 잡기 전에 끝낸다
+    with get_connection() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                "INSERT INTO users (email, password_hash, email_verified_at) VALUES (%s, %s, NOW()) "
+                "ON CONFLICT (email) DO UPDATE "
+                "SET password_hash = EXCLUDED.password_hash, email_verified_at = EXCLUDED.email_verified_at "
+                "WHERE users.password_hash IS NOT NULL AND users.email_verified_at IS NULL "
+                "RETURNING *",
+                (email, password_hash),
+            )
+            row = cur.fetchone()
+            if not row:
+                return None
+            cur.execute("DELETE FROM refresh_tokens WHERE user_id = %s", (row["id"],))
+            return dict(row)
 
 
 def _clear_unverified_login(cur, row: dict) -> dict:
@@ -141,6 +159,24 @@ def verify_access_token(token: str) -> str:
     """유효한 토큰이면 user_id(str) 반환, 아니면 JWTError 발생."""
     payload = jwt.decode(token, _secret(), algorithms=["HS256"])
     return payload["sub"]
+
+
+def make_signup_token(email: str) -> str:
+    """가입 확인 메일의 링크에 싣는 토큰. sub를 넣지 않는다 — 로그인 토큰으로 통하지 않아야 한다."""
+    return jwt.encode(
+        {"purpose": _SIGNUP_PURPOSE, "email": email, "exp": datetime.now(timezone.utc) + _SIGNUP_EXPIRE},
+        _secret(),
+        algorithm="HS256",
+    )
+
+
+def read_signup_token(token: str) -> str | None:
+    """유효한 가입 확인 토큰이면 이메일을, 아니면(만료·변조·다른 용도) None을 돌려준다."""
+    try:
+        payload = jwt.decode(token, _secret(), algorithms=["HS256"])
+    except JWTError:
+        return None
+    return payload.get("email") if payload.get("purpose") == _SIGNUP_PURPOSE else None
 
 
 def consume_refresh_token(token: str) -> str | None:

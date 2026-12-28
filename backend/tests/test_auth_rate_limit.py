@@ -44,16 +44,17 @@ def test_B20_login_429_after_threshold_with_retry_after():
     assert "Retry-After" in blocked.headers
 
 
-def test_B20_register_429_after_threshold():
+def test_B20_register_429_after_threshold(monkeypatch):
+    monkeypatch.setenv("FRONTEND_URL", "https://front.example")
+    monkeypatch.setenv("JWT_SECRET", "test-only")
     with patch("services.auth_service.get_user_by_email", return_value=None), \
-         patch("services.auth_service.query", return_value=[{"id": "u1"}]), \
-         patch("services.auth_service.hash_password", return_value="h"):
+         patch("services.mailer.send_mail"):
         c = _client()
         headers = {"CF-Connecting-IP": "10.0.0.2"}
-        for _ in range(3):
-            r = c.post(_REGISTER_URL, json={"email": "a@b.com", "password": "x"}, headers=headers)
-            assert r.status_code == 201
-        blocked = c.post(_REGISTER_URL, json={"email": "a@b.com", "password": "x"}, headers=headers)
+        for i in range(3):
+            r = c.post(_REGISTER_URL, json={"email": f"a{i}@b.com"}, headers=headers)
+            assert r.status_code == 202
+        blocked = c.post(_REGISTER_URL, json={"email": "a9@b.com"}, headers=headers)
     assert blocked.status_code == 429
 
 
@@ -71,18 +72,39 @@ def test_B20_login_blocked_skips_bcrypt_verify():
     assert mock_verify.call_count == before
 
 
-def test_B20_register_blocked_skips_bcrypt_hash():
+def test_B20_register_blocked_sends_no_mail(monkeypatch):
+    monkeypatch.setenv("FRONTEND_URL", "https://front.example")
+    monkeypatch.setenv("JWT_SECRET", "test-only")
     with patch("services.auth_service.get_user_by_email", return_value=None), \
-         patch("services.auth_service.query", return_value=[{"id": "u1"}]), \
-         patch("services.auth_service.hash_password", return_value="h") as mock_hash:
+         patch("services.mailer.send_mail") as mock_send:
         c = _client()
         headers = {"CF-Connecting-IP": "10.0.0.4"}
-        for _ in range(3):
-            c.post(_REGISTER_URL, json={"email": "a@b.com", "password": "x"}, headers=headers)
-        before = mock_hash.call_count
-        blocked = c.post(_REGISTER_URL, json={"email": "a@b.com", "password": "x"}, headers=headers)
+        for i in range(3):
+            c.post(_REGISTER_URL, json={"email": f"a{i}@b.com"}, headers=headers)
+        blocked = c.post(_REGISTER_URL, json={"email": "a9@b.com"}, headers=headers)
     assert blocked.status_code == 429
-    assert mock_hash.call_count == before
+    assert mock_send.call_count == 3
+
+
+def test_register_mail_per_address_is_limited_across_ips(monkeypatch):
+    """한 주소로 가는 메일은 요청한 IP가 달라도, 대소문자를 바꿔 적어도 1시간에 3통까지다."""
+    monkeypatch.setenv("FRONTEND_URL", "https://front.example")
+    monkeypatch.setenv("JWT_SECRET", "test-only")
+    with patch("services.auth_service.get_user_by_email", return_value=None), \
+         patch("services.mailer.send_mail") as mock_send:
+        c = _client()
+
+        def register(i, email):
+            return c.post(_REGISTER_URL, json={"email": email}, headers={"CF-Connecting-IP": f"10.0.4.{i}"})
+
+        for i, email in enumerate(["a@b.com", "A@b.com", "a@B.com"]):
+            assert register(i, email).status_code == 202
+        blocked = register(7, "a@b.com")
+        other = register(8, "c@b.com")
+    assert blocked.status_code == 429
+    assert "Retry-After" in blocked.headers
+    assert other.status_code == 202  # 다른 주소는 별도 버킷
+    assert [call.args[0] for call in mock_send.call_args_list] == ["a@b.com", "A@b.com", "a@B.com", "c@b.com"]
 
 
 def test_B20_ip_buckets_are_independent():
