@@ -62,11 +62,14 @@ describe('useAuthBootstrap — 에러·실패 착지는 저장 토큰으로 세�
 
   it('③ 코드 교환 400(소진된 코드) + 토큰 있음 → 세션 유지', async () => {
     localStorage.setItem('access_token', 'live')
+    localStorage.setItem('refresh_token', 'live-refresh')
     atUrl('?oauth=used-code')
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 400 }))
     const { result } = renderHook(() => useAuthBootstrap())
     const s = await settled(result)
     expect(s.session).toEqual({ access_token: 'live' })
+    expect(localStorage.getItem('access_token')).toBe('live')
+    expect(localStorage.getItem('refresh_token')).toBe('live-refresh')
     // task#264로 판정이 바뀌었다 — 옛 단언은 `not.toHaveBeenCalled()`였다.
     // 그건 "실패 경로는 되감지 않는다"는 결정이 아니라 "성공 경로를 잘못 타지 않았다"는
     // 부수적 확인이었다(task#253 계획의 완료기준은 '정상 성공 경로 보존'뿐이고,
