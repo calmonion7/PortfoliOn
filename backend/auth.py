@@ -65,6 +65,11 @@ def get_current_user_or_api_key(
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
 
 
+def is_admin(user_id: str) -> bool:
+    user = auth_service.get_user_by_id(user_id)
+    return bool(user) and user.get("role") == "admin"
+
+
 def require_admin(user_id: str = Depends(get_current_user)) -> str:
     user = auth_service.get_user_by_id(user_id)
     if not user or user.get("role") != "admin":

@@ -24,6 +24,12 @@ SAMPLE_FULL = {
 }
 
 
+def _shared(ticker, name, market="US", exchange=""):
+    """storage.get_shared_stock이 돌려주는 공용 한 행."""
+    return {"ticker": ticker, "name": name, "market": market, "exchange": exchange,
+            "competitors": [], "moat": "", "growth_plan": "", "is_etf": False}
+
+
 def test_get_portfolio_returns_full_portfolio():
     with patch("routers.portfolio.storage.get_full_portfolio", return_value=SAMPLE_FULL):
         resp = client.get("/api/portfolio")
@@ -32,7 +38,11 @@ def test_get_portfolio_returns_full_portfolio():
 
 
 def test_add_stock_saves_to_holdings_and_stocks():
-    with patch("routers.portfolio.storage.get_holdings", return_value=[]), \
+    with patch("routers.portfolio.storage.get_shared_stock", side_effect=[None, _shared("NVDA", "Nvidia")]), \
+         patch("routers.portfolio.storage.set_custom_name"), \
+         patch("routers.portfolio.is_admin", return_value=False), \
+         patch("routers.portfolio.market_svc.get_quote", return_value={}), \
+         patch("routers.portfolio.storage.get_holdings", return_value=[]), \
          patch("routers.portfolio.storage.get_stocks", return_value=[]), \
          patch("routers.portfolio.storage.save_stocks") as mock_save_stocks, \
          patch("routers.portfolio.storage.save_holdings") as mock_save_holdings, \
@@ -56,7 +66,8 @@ def test_add_stock_saves_to_holdings_and_stocks():
 
 
 def test_add_duplicate_ticker_returns_400():
-    with patch("routers.portfolio.storage.get_holdings", return_value=SAMPLE_HOLDINGS):
+    with patch("routers.portfolio.storage.get_shared_stock", return_value=_shared("NFLX", "Netflix")), \
+         patch("routers.portfolio.storage.get_holdings", return_value=SAMPLE_HOLDINGS):
         resp = client.post("/api/portfolio", json={
             "ticker": "NFLX", "name": "Netflix", "quantity": 5, "avg_cost": 90.0,
             "competitors": [], "moat": "", "growth_plan": ""
@@ -65,7 +76,7 @@ def test_add_duplicate_ticker_returns_400():
 
 
 def test_update_stock_updates_holdings_and_preserves_structured_analysis():
-    """수정 시 수량/평단은 갱신하고 competitors만 마스터에 반영하되, 이름과
+    """관리자의 수정은 수량/평단을 갱신하고 name·competitors만 마스터에 반영하되,
     구조화된 moat/growth_plan 등은 덮어쓰지 않고 보존해야 한다."""
     structured = [{
         "ticker": "NFLX", "name": "Netflix", "competitors": ["DIS"],
@@ -73,9 +84,11 @@ def test_update_stock_updates_holdings_and_preserves_structured_analysis():
         "growth_plan": {"initiatives": []},
     }]
     with patch("routers.portfolio.storage.get_holdings", return_value=list(SAMPLE_HOLDINGS)), \
+         patch("routers.portfolio.is_admin", return_value=True), \
          patch("routers.portfolio.storage.get_stocks", return_value=structured), \
          patch("routers.portfolio.storage.save_holdings") as mock_save_holdings, \
          patch("routers.portfolio.storage.update_ticker_meta") as mock_update_meta, \
+         patch("routers.portfolio.storage.set_custom_name") as mock_custom_name, \
          patch("routers.portfolio.storage.save_stocks") as mock_save_stocks, \
          patch("routers.portfolio.cache_svc.invalidate_portfolio_caches"):
         resp = client.put("/api/portfolio/NFLX", json={
@@ -85,10 +98,108 @@ def test_update_stock_updates_holdings_and_preserves_structured_analysis():
     assert resp.status_code == 200
     # 보유 수량 갱신
     assert mock_save_holdings.call_args[0][1][0]["quantity"] == 20
-    # competitors만 갱신 — 빈 이름은 저장된 이름을 유지한다
-    mock_update_meta.assert_called_once_with("NFLX", "", ["DIS", "WBD"])
+    # 편집 가능 필드만 갱신 (ticker, name, competitors)
+    mock_update_meta.assert_called_once_with("NFLX", "Netflix Inc", ["DIS", "WBD"])
+    # 관리자는 공용 이름을 그대로 본다 — 내 이름은 비운다
+    mock_custom_name.assert_called_once_with("test-user-id", "NFLX", "")
     # 구조화 분석을 덮어쓰는 save_stocks 경로는 호출되지 않아야 함
     mock_save_stocks.assert_not_called()
+
+
+def test_update_stock_by_user_saves_own_values_and_keeps_shared_info():
+    """보통 사용자의 수정은 내 이름과 수량·평단·목표가·손절가만 바꾸고, 응답의 공용 값은 저장된 값이다."""
+    holding = {**SAMPLE_HOLDINGS[0], "market": "KR", "exchange": "KQ"}
+    mine = [{"ticker": "NFLX", "name": "내 이름", "competitors": ["DIS"], "market": "KR", "exchange": "KQ"}]
+    with patch("routers.portfolio.storage.get_holdings", return_value=[holding]), \
+         patch("routers.portfolio.is_admin", return_value=False), \
+         patch("routers.portfolio.storage.get_stocks", return_value=mine), \
+         patch("routers.portfolio.storage.save_holdings") as mock_save_holdings, \
+         patch("routers.portfolio.storage.update_ticker_meta") as mock_update_meta, \
+         patch("routers.portfolio.storage.set_custom_name") as mock_custom_name, \
+         patch("routers.portfolio.cache_svc.invalidate_portfolio_caches") as mock_invalidate:
+        resp = client.put("/api/portfolio/nflx", json={
+            "ticker": "NFLX", "name": "내 이름", "quantity": 20, "avg_cost": 90.0,
+            "target_price": 120.0, "stop_price": 70.0,
+            "competitors": ["ZZOTHER"], "market": "US", "exchange": "NYSE"
+        })
+    assert resp.status_code == 200
+    mock_update_meta.assert_not_called()
+    mock_custom_name.assert_called_once_with("test-user-id", "nflx", "내 이름")
+    saved = {"ticker": "NFLX", "quantity": 20, "avg_cost": 90.0, "target_price": 120.0, "stop_price": 70.0,
+             "market": "KR", "exchange": "KQ"}
+    mock_save_holdings.assert_called_once_with("test-user-id", [saved])
+    assert resp.json() == {**saved, "name": "내 이름", "competitors": ["DIS"]}
+    mock_invalidate.assert_called_once_with("test-user-id")
+
+
+@pytest.mark.parametrize("admin", [False, True])
+def test_update_stock_without_name_keeps_names(admin):
+    """이름을 보내지 않은 수정은 이름을 그대로 두고, 수량·평단과 (관리자의) 경쟁사만 바꾼다."""
+    mine = [{"ticker": "NFLX", "name": "내 이름", "competitors": ["DIS"], "market": "US", "exchange": ""}]
+    with patch("routers.portfolio.storage.get_holdings", return_value=[dict(SAMPLE_HOLDINGS[0])]), \
+         patch("routers.portfolio.is_admin", return_value=admin), \
+         patch("routers.portfolio.storage.get_stocks", return_value=mine), \
+         patch("routers.portfolio.storage.save_holdings") as mock_save_holdings, \
+         patch("routers.portfolio.storage.update_ticker_meta") as mock_update_meta, \
+         patch("routers.portfolio.storage.set_custom_name") as mock_custom_name, \
+         patch("routers.portfolio.cache_svc.invalidate_portfolio_caches"):
+        resp = client.put("/api/portfolio/NFLX", json={
+            "ticker": "NFLX", "quantity": 20, "avg_cost": 90.0, "competitors": ["DIS", "WBD"]
+        })
+    assert resp.status_code == 200
+    saved = mock_save_holdings.call_args[0][1][0]
+    assert (saved["quantity"], saved["avg_cost"]) == (20, 90.0)
+    if admin:
+        mock_update_meta.assert_called_once_with("NFLX", "", ["DIS", "WBD"])
+        mock_custom_name.assert_called_once_with("test-user-id", "NFLX", "")
+    else:
+        mock_update_meta.assert_not_called()
+        mock_custom_name.assert_not_called()
+
+
+def test_update_stock_by_user_with_empty_name_clears_own_name():
+    """이름을 비워 보내면 내 이름을 지운다 — 보내지 않은 것과 다르다."""
+    with patch("routers.portfolio.storage.get_holdings", return_value=[dict(SAMPLE_HOLDINGS[0])]), \
+         patch("routers.portfolio.is_admin", return_value=False), \
+         patch("routers.portfolio.storage.get_stocks", return_value=SAMPLE_STOCKS), \
+         patch("routers.portfolio.storage.save_holdings"), \
+         patch("routers.portfolio.storage.set_custom_name") as mock_custom_name, \
+         patch("routers.portfolio.cache_svc.invalidate_portfolio_caches"):
+        resp = client.put("/api/portfolio/NFLX", json={"ticker": "NFLX", "name": "", "quantity": 20, "avg_cost": 90.0})
+    assert resp.status_code == 200
+    mock_custom_name.assert_called_once_with("test-user-id", "NFLX", "")
+
+
+def test_add_stock_without_name_shows_shared_name():
+    """이름 없이 추가하면 내 이름을 정하지 않은 것이다 — 공용 이름이 보인다."""
+    with patch("routers.portfolio.storage.get_shared_stock", return_value=_shared("NVDA", "Nvidia")), \
+         patch("routers.portfolio.storage.set_custom_name") as mock_custom_name, \
+         patch("routers.portfolio.is_admin", return_value=False), \
+         patch("routers.portfolio.storage.get_holdings", return_value=[]), \
+         patch("routers.portfolio.storage.get_stocks", side_effect=[[], [_shared("NVDA", "Nvidia")]]), \
+         patch("routers.portfolio.storage.save_stocks"), \
+         patch("routers.portfolio.storage.save_holdings"), \
+         patch("routers.portfolio.storage.expected_report_date", return_value="2026-01-02"), \
+         patch("routers.portfolio.market_svc.get_quote", return_value={}), \
+         patch("routers.portfolio.cache_svc.invalidate_portfolio_caches"), \
+         patch("routers.portfolio.db_query", return_value=[{"?column?": 1}]):
+        resp = client.post("/api/portfolio", json={"ticker": "NVDA", "quantity": 5, "avg_cost": 200.0})
+    assert resp.status_code == 201
+    assert resp.json()["name"] == "Nvidia"
+    mock_custom_name.assert_called_once_with("test-user-id", "NVDA", "")
+
+
+def test_update_stock_not_in_holdings_returns_404():
+    with patch("routers.portfolio.storage.get_holdings", return_value=[]), \
+         patch("routers.portfolio.storage.save_holdings") as mock_save_holdings, \
+         patch("routers.portfolio.storage.update_ticker_meta") as mock_update_meta, \
+         patch("routers.portfolio.storage.set_custom_name") as mock_custom_name:
+        resp = client.put("/api/portfolio/NFLX", json={
+            "ticker": "NFLX", "name": "내 이름", "quantity": 20, "avg_cost": 90.0
+        })
+    assert resp.status_code == 404
+    for m in (mock_save_holdings, mock_update_meta, mock_custom_name):
+        m.assert_not_called()
 
 
 def test_delete_stock_removes_from_holdings_and_adds_to_watchlist():
@@ -121,7 +232,11 @@ def test_delete_nonexistent_ticker_returns_404():
 
 
 def test_add_stock_triggers_report_when_no_snapshot():
-    with patch("routers.portfolio.storage.get_holdings", return_value=[]), \
+    with patch("routers.portfolio.storage.get_shared_stock", side_effect=[None, _shared("TSLA", "Tesla")]), \
+         patch("routers.portfolio.storage.set_custom_name"), \
+         patch("routers.portfolio.is_admin", return_value=False), \
+         patch("routers.portfolio.market_svc.get_quote", return_value={}), \
+         patch("routers.portfolio.storage.get_holdings", return_value=[]), \
          patch("routers.portfolio.storage.get_stocks", return_value=[]), \
          patch("routers.portfolio.storage.save_stocks"), \
          patch("routers.portfolio.storage.save_holdings"), \
@@ -143,7 +258,11 @@ def test_add_stock_triggers_report_when_no_snapshot():
 
 
 def test_add_stock_skips_report_when_snapshot_exists():
-    with patch("routers.portfolio.storage.get_holdings", return_value=[]), \
+    with patch("routers.portfolio.storage.get_shared_stock", side_effect=[None, _shared("TSLA", "Tesla")]), \
+         patch("routers.portfolio.storage.set_custom_name"), \
+         patch("routers.portfolio.is_admin", return_value=False), \
+         patch("routers.portfolio.market_svc.get_quote", return_value={}), \
+         patch("routers.portfolio.storage.get_holdings", return_value=[]), \
          patch("routers.portfolio.storage.get_stocks", return_value=[]), \
          patch("routers.portfolio.storage.save_stocks"), \
          patch("routers.portfolio.storage.save_holdings"), \

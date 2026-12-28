@@ -38,7 +38,7 @@ def _parse_json_field(val):
 def get_stocks(user_id: str) -> list[dict]:
     rows = query(
         """
-        SELECT t.ticker, t.name, t.market, t.exchange,
+        SELECT t.ticker, us.custom_name, t.name, t.market, t.exchange,
                t.competitors, t.moat, t.growth_plan, t.risks, t.recent_disclosures, t.insights, t.key_resource, t.competitor_edge, t.market_outlook
         FROM user_stocks us
         JOIN tickers t ON t.ticker = us.ticker
@@ -52,12 +52,14 @@ def get_stocks(user_id: str) -> list[dict]:
             return _parse_json_field(v)
         return v or ([] if k in list_fields else "")
     return [
-        {k: _fmt(k, r.get(k)) for k in (*_ANALYST_KEYS, "ticker", "market", "exchange")}
+        {**{k: _fmt(k, r.get(k)) for k in (*_ANALYST_KEYS, "ticker", "market", "exchange")},
+         "name": r.get("custom_name") or r.get("name") or ""}
         for r in rows
     ]
 
 
 def save_stocks(user_id: str, stocks: list[dict]) -> None:
+    """내 목록에 관심으로 담는다. 공용 행(tickers)은 처음 나온 종목일 때만 만들고, 있으면 그대로 둔다."""
     with get_connection() as conn:
         with conn.cursor() as cur:
             for s in stocks:
@@ -66,11 +68,7 @@ def save_stocks(user_id: str, stocks: list[dict]) -> None:
                     """
                     INSERT INTO tickers (ticker, name, market, exchange, competitors, is_etf)
                     VALUES (%s, %s, %s, %s, %s, %s)
-                    ON CONFLICT (ticker) DO UPDATE SET
-                        name=CASE WHEN EXCLUDED.name IS NULL OR EXCLUDED.name = EXCLUDED.ticker THEN tickers.name ELSE EXCLUDED.name END,
-                        market=EXCLUDED.market, exchange=EXCLUDED.exchange,
-                        competitors=CASE WHEN EXCLUDED.competitors = '[]'::jsonb THEN tickers.competitors ELSE EXCLUDED.competitors END,
-                        is_etf=tickers.is_etf OR EXCLUDED.is_etf
+                    ON CONFLICT (ticker) DO NOTHING
                     """,
                     (
                         ticker,
@@ -92,19 +90,21 @@ def save_stocks(user_id: str, stocks: list[dict]) -> None:
 
 
 def get_holdings(user_id: str) -> list[dict]:
-    return query(
+    rows = query(
         """
         SELECT us.ticker, us.quantity, us.avg_cost, us.target_price, us.stop_price, us.target_weight,
-               t.name, t.market, t.exchange
+               us.custom_name, t.name, t.market, t.exchange
         FROM user_stocks us
         JOIN tickers t ON t.ticker = us.ticker
         WHERE us.user_id = %s AND us.type = 'holding'
         """,
         (user_id,),
     )
+    return [{**r, "name": r.get("custom_name") or r.get("name")} for r in rows]
 
 
 def save_holdings(user_id: str, holdings: list[dict]) -> None:
+    """user_stocks만 바꾼다. 공용 행(tickers)은 부르기 전에 있어야 한다(없으면 FK 오류)."""
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -122,16 +122,6 @@ def save_holdings(user_id: str, holdings: list[dict]) -> None:
 
             for h in holdings:
                 ticker = h["ticker"].upper()
-                cur.execute(
-                    """
-                    INSERT INTO tickers (ticker, name, market, exchange)
-                    VALUES (%s, %s, %s, %s)
-                    ON CONFLICT (ticker) DO UPDATE SET
-                        name=CASE WHEN EXCLUDED.name IS NULL OR EXCLUDED.name = EXCLUDED.ticker THEN tickers.name ELSE EXCLUDED.name END,
-                        market=EXCLUDED.market, exchange=EXCLUDED.exchange
-                    """,
-                    (ticker, h.get("name") or ticker, h.get("market") or "US", h.get("exchange") or ""),
-                )
                 # eco: target_weight만 COALESCE 보존(target_price/stop_price는 덮어쓰기와 비대칭) —
                 # 일반 보유종목 수정 폼(Stock 모델)엔 target_weight 필드가 없어 단순 덮어쓰기면
                 # 종목 편집 때마다 목표비중이 null로 리셋됨(데이터 손실). "패턴 통일"로 되돌리지 말 것.
@@ -166,6 +156,21 @@ def set_pinned(user_id: str, ticker: str, pinned: bool) -> bool:
         (pinned, user_id, ticker.upper()),
     )
     return rowcount > 0
+
+
+def set_custom_name(user_id: str, ticker: str, name: str) -> None:
+    """내 화면에만 보이는 종목명을 저장한다. 비었거나 티커·공용 이름과 같으면 NULL(공용 이름을 따름)."""
+    upper = ticker.upper()
+    custom = name.strip()
+    if custom.upper() == upper:
+        custom = ""
+    execute(
+        """
+        UPDATE user_stocks SET custom_name=NULLIF(%s, (SELECT btrim(name) FROM tickers WHERE ticker=%s))
+        WHERE user_id=%s AND ticker=%s
+        """,
+        (custom or None, upper, user_id, upper),
+    )
 
 
 def get_watchlist_tickers(user_id: str) -> list[str]:
@@ -203,11 +208,14 @@ def save_watchlist_tickers(user_id: str, tickers: list[str]) -> None:
                 )
 
 
-def get_full_portfolio(user_id: str) -> dict:
+def get_full_portfolio(user_id: str, shared_names: bool = False) -> dict:
+    """name은 개인 이름(custom_name)이 있으면 그것, 없으면 공용 이름. shared_names=True면 늘 공용 이름.
+
+    모두가 같은 이름을 보는 화면(추천·비교·랭킹·심층 리포트)은 shared_names=True나 shared_name을 쓴다."""
     rows = query(
         """
         SELECT us.ticker, us.type, us.quantity, us.avg_cost, us.target_price, us.stop_price, us.target_weight, us.pinned,
-               t.name, t.market, t.exchange, t.is_etf,
+               us.custom_name, t.name, t.market, t.exchange, t.is_etf,
                t.competitors, t.moat, t.growth_plan, t.risks, t.recent_disclosures, t.insights, t.key_resource, t.competitor_edge, t.market_outlook
         FROM user_stocks us
         LEFT JOIN tickers t ON t.ticker = us.ticker
@@ -219,7 +227,9 @@ def get_full_portfolio(user_id: str) -> dict:
     for r in rows:
         entry = {
             "ticker": r["ticker"],
-            "name": r.get("name") or r["ticker"],
+            "name": (None if shared_names else r.get("custom_name")) or r.get("name") or r["ticker"],
+            "custom_name": r.get("custom_name"),
+            "shared_name": r.get("name") or r["ticker"],
             "market": r.get("market") or "US",
             "exchange": r.get("exchange") or "",
             "competitors": r.get("competitors") or [],
@@ -245,8 +255,34 @@ def get_full_portfolio(user_id: str) -> dict:
 
 
 def get_all_stocks(user_id: str) -> list[dict]:
-    portfolio = get_full_portfolio(user_id)
+    """모두가 함께 보는 리포트를 만드는 데 쓰인다 — name은 반드시 공용 이름(tickers.name)."""
+    portfolio = get_full_portfolio(user_id, shared_names=True)
     return portfolio.get("stocks", []) + portfolio.get("watchlist", [])
+
+
+def get_shared_stock(ticker: str) -> dict | None:
+    """모두가 함께 보는 종목 정보(tickers 한 행). 모양은 get_full_portfolio 항목의 공용 부분과 같다."""
+    rows = query(
+        """
+        SELECT ticker, name, market, exchange, is_etf,
+               competitors, moat, growth_plan, risks, recent_disclosures, insights, key_resource, competitor_edge, market_outlook
+        FROM tickers
+        WHERE ticker = %s
+        """,
+        (ticker.upper(),),
+    )
+    if not rows:
+        return None
+    r = rows[0]
+    return {
+        "ticker": r["ticker"],
+        "name": r.get("name") or r["ticker"],
+        "market": r.get("market") or "US",
+        "exchange": r.get("exchange") or "",
+        "competitors": r.get("competitors") or [],
+        **{k: _parse_json_field(r.get(k)) for k in _HISTORY_FIELDS},
+        "is_etf": bool(r.get("is_etf")),
+    }
 
 
 def get_global_portfolio() -> dict:

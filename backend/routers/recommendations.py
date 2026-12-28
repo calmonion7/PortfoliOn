@@ -54,7 +54,7 @@ def get_recommendations(
          "watchlist": [{ticker,name,market,score,flags,rank,exchange}, ...],  # 호출자 관심종목, 점수 없으면 score=None 말미
          "holdings": [{ticker,name,market,score,flags,rank,exchange,action,reasons,pnl_pct,weight_pct}, ...]}  # 보유종목 액션
     """
-    portfolio = storage.get_full_portfolio(user_id)
+    portfolio = storage.get_full_portfolio(user_id, shared_names=True)
     wl_stocks = portfolio["watchlist"]
     all_stocks = portfolio["stocks"] + wl_stocks
     tracked = [s["ticker"] for s in all_stocks if s.get("ticker")]

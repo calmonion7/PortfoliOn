@@ -38,6 +38,19 @@ def test_get_stocks_returns_flat_list_with_type():
     assert holding["name"] == "일라이 릴리"
 
 
+def test_get_stocks_shows_shared_names():
+    """storage를 통째로 mock하지 않는다 — 개인 이름이 있는 행에서 어떤 이름을 고르는지가 볼 것이다."""
+    rows = [
+        {"ticker": "ZZHOLD", "type": "holding", "quantity": 1, "avg_cost": 1.0, "name": "공용 보유", "custom_name": "내 보유"},
+        {"ticker": "ZZWATCH", "type": "watchlist", "quantity": None, "avg_cost": None, "name": "공용 관심", "custom_name": "내 관심"},
+    ]
+    with patch("services.storage.portfolio.query", return_value=rows), \
+         patch("routers.stocks.query", return_value=[]):
+        resp = client.get("/api/stocks")
+    assert resp.status_code == 200
+    assert {s["ticker"]: s["name"] for s in resp.json()} == {"ZZHOLD": "공용 보유", "ZZWATCH": "공용 관심"}
+
+
 def test_enrich_single_stock_returns_updated_fields():
     with patch("routers.stocks.storage.enrich_stock", return_value=True):
         resp = client.put("/api/stocks/LLY/enrich", json={

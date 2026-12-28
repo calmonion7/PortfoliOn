@@ -1,4 +1,5 @@
 from copy import deepcopy
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from unittest.mock import patch
@@ -19,6 +20,12 @@ SAMPLE_HOLDINGS = [{"ticker": "NFLX", "quantity": 10, "avg_cost": 85.59}]
 SAMPLE_WATCHLIST = ["NVDA"]
 
 
+def _shared(ticker, name, market="US", exchange=""):
+    """storage.get_shared_stock이 돌려주는 공용 한 행."""
+    return {"ticker": ticker, "name": name, "market": market, "exchange": exchange,
+            "competitors": [], "moat": "", "growth_plan": "", "is_etf": False}
+
+
 def test_get_watchlist_returns_items():
     with patch("routers.watchlist.storage.get_watchlist_tickers", return_value=SAMPLE_WATCHLIST), \
          patch("routers.watchlist.storage.get_stocks", return_value=SAMPLE_STOCKS):
@@ -29,7 +36,11 @@ def test_get_watchlist_returns_items():
 
 
 def test_add_watchlist_stock_saves_ticker_and_stock_data():
-    with patch("routers.watchlist.storage.get_holdings", return_value=[]), \
+    with patch("routers.watchlist.storage.get_shared_stock", side_effect=[None, _shared("TSLA", "Tesla")]), \
+         patch("routers.watchlist.storage.set_custom_name"), \
+         patch("routers.watchlist.is_admin", return_value=False), \
+         patch("routers.watchlist.market_svc.get_quote", return_value={}), \
+         patch("routers.watchlist.storage.get_holdings", return_value=[]), \
          patch("routers.watchlist.storage.get_watchlist_tickers", return_value=[]), \
          patch("routers.watchlist.storage.get_stocks", return_value=[]), \
          patch("routers.watchlist.storage.save_stocks") as mock_save_stocks, \
@@ -53,7 +64,8 @@ def test_add_watchlist_stock_saves_ticker_and_stock_data():
 
 
 def test_add_duplicate_in_holdings_returns_400():
-    with patch("routers.watchlist.storage.get_holdings", return_value=SAMPLE_HOLDINGS), \
+    with patch("routers.watchlist.storage.get_shared_stock", return_value=_shared("NFLX", "Netflix")), \
+         patch("routers.watchlist.storage.get_holdings", return_value=SAMPLE_HOLDINGS), \
          patch("routers.watchlist.storage.get_watchlist_tickers", return_value=[]):
         resp = client.post("/api/watchlist", json={
             "ticker": "NFLX", "name": "Netflix",
@@ -63,7 +75,8 @@ def test_add_duplicate_in_holdings_returns_400():
 
 
 def test_add_duplicate_in_watchlist_returns_400():
-    with patch("routers.watchlist.storage.get_holdings", return_value=[]), \
+    with patch("routers.watchlist.storage.get_shared_stock", return_value=_shared("NVDA", "Nvidia")), \
+         patch("routers.watchlist.storage.get_holdings", return_value=[]), \
          patch("routers.watchlist.storage.get_watchlist_tickers", return_value=SAMPLE_WATCHLIST):
         resp = client.post("/api/watchlist", json={
             "ticker": "NVDA", "name": "Nvidia",
@@ -73,21 +86,107 @@ def test_add_duplicate_in_watchlist_returns_400():
 
 
 def test_update_watchlist_stock_preserves_structured_analysis():
-    """관심종목 수정도 competitors만 갱신하고 이름과 구조화 분석은 보존해야 한다."""
+    """관리자의 관심종목 수정도 name·competitors만 갱신하고 구조화 분석은 보존해야 한다."""
     with patch("routers.watchlist.storage.get_watchlist_tickers", return_value=["NVDA"]), \
+         patch("routers.watchlist.is_admin", return_value=True), \
          patch("routers.watchlist.storage.get_stocks", return_value=[
-             {"ticker": "NVDA", "name": "Nvidia", "competitors": [],
+             {"ticker": "NVDA", "name": "Nvidia", "competitors": [], "market": "US", "exchange": "",
               "moat": {"summary": "GPU dominance", "factors": []}, "growth_plan": {"initiatives": []}}
          ]), \
          patch("routers.watchlist.storage.update_ticker_meta") as mock_update_meta, \
+         patch("routers.watchlist.storage.set_custom_name") as mock_custom_name, \
          patch("routers.watchlist.storage.save_stocks") as mock_save_stocks, \
          patch("routers.watchlist.cache_svc.invalidate_portfolio_caches"):
         resp = client.put("/api/watchlist/NVDA", json={
             "ticker": "NVDA", "name": "NVIDIA Corp", "competitors": ["AMD"]
         })
     assert resp.status_code == 200
-    mock_update_meta.assert_called_once_with("NVDA", "", ["AMD"])
+    mock_update_meta.assert_called_once_with("NVDA", "NVIDIA Corp", ["AMD"])
+    # 관리자는 공용 이름을 그대로 본다 — 내 이름은 비운다
+    mock_custom_name.assert_called_once_with("test-user-id", "NVDA", "")
     mock_save_stocks.assert_not_called()
+
+
+def test_update_watchlist_stock_by_user_saves_own_name_and_keeps_shared_info():
+    """보통 사용자의 수정은 내 이름만 바꾸고, 응답의 공용 값은 저장된 값이다."""
+    mine = [{"ticker": "NVDA", "name": "내 이름", "competitors": ["AMD"], "market": "KR", "exchange": "KQ"}]
+    with patch("routers.watchlist.storage.get_watchlist_tickers", return_value=["NVDA"]), \
+         patch("routers.watchlist.is_admin", return_value=False), \
+         patch("routers.watchlist.storage.get_stocks", return_value=mine), \
+         patch("routers.watchlist.storage.update_ticker_meta") as mock_update_meta, \
+         patch("routers.watchlist.storage.set_custom_name") as mock_custom_name, \
+         patch("routers.watchlist.cache_svc.invalidate_portfolio_caches") as mock_invalidate:
+        resp = client.put("/api/watchlist/nvda", json={
+            "ticker": "NVDA", "name": "내 이름", "competitors": ["ZZOTHER"], "market": "US", "exchange": "NYSE"
+        })
+    assert resp.status_code == 200
+    mock_update_meta.assert_not_called()
+    mock_custom_name.assert_called_once_with("test-user-id", "nvda", "내 이름")
+    assert resp.json() == mine[0]
+    mock_invalidate.assert_called_once_with("test-user-id")
+
+
+@pytest.mark.parametrize("admin", [False, True])
+def test_update_watchlist_stock_without_name_keeps_names(admin):
+    """이름을 보내지 않은 수정은 이름을 그대로 두고, (관리자의) 경쟁사만 바꾼다."""
+    mine = [{"ticker": "NVDA", "name": "내 이름", "competitors": ["AMD"], "market": "US", "exchange": ""}]
+    with patch("routers.watchlist.storage.get_watchlist_tickers", return_value=["NVDA"]), \
+         patch("routers.watchlist.is_admin", return_value=admin), \
+         patch("routers.watchlist.storage.get_stocks", return_value=mine), \
+         patch("routers.watchlist.storage.update_ticker_meta") as mock_update_meta, \
+         patch("routers.watchlist.storage.set_custom_name") as mock_custom_name, \
+         patch("routers.watchlist.cache_svc.invalidate_portfolio_caches"):
+        resp = client.put("/api/watchlist/NVDA", json={"ticker": "NVDA", "competitors": ["AMD", "INTC"]})
+    assert resp.status_code == 200
+    if admin:
+        mock_update_meta.assert_called_once_with("NVDA", "", ["AMD", "INTC"])
+        mock_custom_name.assert_called_once_with("test-user-id", "NVDA", "")
+    else:
+        mock_update_meta.assert_not_called()
+        mock_custom_name.assert_not_called()
+
+
+def test_update_watchlist_stock_by_user_with_empty_name_clears_own_name():
+    """이름을 비워 보내면 내 이름을 지운다 — 보내지 않은 것과 다르다."""
+    mine = [{"ticker": "NVDA", "name": "Nvidia", "competitors": [], "market": "US", "exchange": ""}]
+    with patch("routers.watchlist.storage.get_watchlist_tickers", return_value=["NVDA"]), \
+         patch("routers.watchlist.is_admin", return_value=False), \
+         patch("routers.watchlist.storage.get_stocks", return_value=mine), \
+         patch("routers.watchlist.storage.set_custom_name") as mock_custom_name, \
+         patch("routers.watchlist.cache_svc.invalidate_portfolio_caches"):
+        resp = client.put("/api/watchlist/NVDA", json={"ticker": "NVDA", "name": ""})
+    assert resp.status_code == 200
+    mock_custom_name.assert_called_once_with("test-user-id", "NVDA", "")
+
+
+def test_add_watchlist_stock_without_name_shows_shared_name():
+    """이름 없이 추가하면 내 이름을 정하지 않은 것이다 — 공용 이름이 보인다."""
+    with patch("routers.watchlist.storage.get_shared_stock", return_value=_shared("TSLA", "Tesla")), \
+         patch("routers.watchlist.storage.set_custom_name") as mock_custom_name, \
+         patch("routers.watchlist.is_admin", return_value=False), \
+         patch("routers.watchlist.storage.get_holdings", return_value=[]), \
+         patch("routers.watchlist.storage.get_watchlist_tickers", return_value=[]), \
+         patch("routers.watchlist.storage.get_stocks", side_effect=[[], [_shared("TSLA", "Tesla")]]), \
+         patch("routers.watchlist.storage.save_stocks"), \
+         patch("routers.watchlist.storage.save_watchlist_tickers"), \
+         patch("routers.watchlist.storage.expected_report_date", return_value="2026-01-02"), \
+         patch("routers.watchlist.market_svc.get_quote", return_value={}), \
+         patch("routers.watchlist.cache_svc.invalidate_portfolio_caches"), \
+         patch("routers.watchlist.db_query", return_value=[{"?column?": 1}]):
+        resp = client.post("/api/watchlist", json={"ticker": "TSLA"})
+    assert resp.status_code == 201
+    assert resp.json()["name"] == "Tesla"
+    mock_custom_name.assert_called_once_with("test-user-id", "TSLA", "")
+
+
+def test_update_not_in_watchlist_returns_404():
+    with patch("routers.watchlist.storage.get_watchlist_tickers", return_value=[]), \
+         patch("routers.watchlist.storage.update_ticker_meta") as mock_update_meta, \
+         patch("routers.watchlist.storage.set_custom_name") as mock_custom_name:
+        resp = client.put("/api/watchlist/NVDA", json={"ticker": "NVDA", "name": "내 이름"})
+    assert resp.status_code == 404
+    mock_update_meta.assert_not_called()
+    mock_custom_name.assert_not_called()
 
 
 def test_delete_watchlist_removes_from_watchlist_and_stocks():
@@ -171,7 +270,11 @@ def test_promote_invalidates_dashboard_cache():
 
 
 def test_add_watchlist_stock_triggers_report_when_no_snapshot():
-    with patch("routers.watchlist.storage.get_holdings", return_value=[]), \
+    with patch("routers.watchlist.storage.get_shared_stock", side_effect=[None, _shared("TSLA", "Tesla")]), \
+         patch("routers.watchlist.storage.set_custom_name"), \
+         patch("routers.watchlist.is_admin", return_value=False), \
+         patch("routers.watchlist.market_svc.get_quote", return_value={}), \
+         patch("routers.watchlist.storage.get_holdings", return_value=[]), \
          patch("routers.watchlist.storage.get_watchlist_tickers", return_value=[]), \
          patch("routers.watchlist.storage.get_stocks", return_value=[]), \
          patch("routers.watchlist.storage.save_stocks"), \
@@ -194,7 +297,11 @@ def test_add_watchlist_stock_triggers_report_when_no_snapshot():
 
 
 def test_add_watchlist_stock_skips_report_when_snapshot_exists():
-    with patch("routers.watchlist.storage.get_holdings", return_value=[]), \
+    with patch("routers.watchlist.storage.get_shared_stock", side_effect=[None, _shared("TSLA", "Tesla")]), \
+         patch("routers.watchlist.storage.set_custom_name"), \
+         patch("routers.watchlist.is_admin", return_value=False), \
+         patch("routers.watchlist.market_svc.get_quote", return_value={}), \
+         patch("routers.watchlist.storage.get_holdings", return_value=[]), \
          patch("routers.watchlist.storage.get_watchlist_tickers", return_value=[]), \
          patch("routers.watchlist.storage.get_stocks", return_value=[]), \
          patch("routers.watchlist.storage.save_stocks"), \

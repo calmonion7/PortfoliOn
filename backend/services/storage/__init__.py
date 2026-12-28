@@ -16,10 +16,12 @@ from .portfolio import (
     save_holdings,
     set_target_weights,
     set_pinned,
+    set_custom_name,
     get_watchlist_tickers,
     save_watchlist_tickers,
     get_full_portfolio,
     get_all_stocks,
+    get_shared_stock,
     get_global_portfolio,
     enrich_stock,
 )
