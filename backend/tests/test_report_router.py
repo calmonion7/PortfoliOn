@@ -1,4 +1,5 @@
 import json
+from collections import OrderedDict
 from contextlib import contextmanager
 import pytest
 from fastapi import FastAPI
@@ -6,7 +7,7 @@ from fastapi.testclient import TestClient
 from unittest.mock import patch, MagicMock
 
 from routers.report import router
-from auth import get_current_user, require_admin, get_current_user_or_api_key, require_admin_or_api_key
+from auth import get_current_user, require_admin, get_current_user_or_api_key, require_admin_or_api_key, _API_KEY_USER_ID
 
 
 @pytest.fixture(autouse=True)
@@ -456,6 +457,80 @@ def test_get_report_is_etf_false_for_equity(tmp_path):
         resp = client.get("/api/report/LLY/2026-05-05")
     assert resp.status_code == 200
     assert resp.json()["summary"]["is_etf"] is False
+
+
+# ── 개인 종목명(user_stocks.custom_name): 정한 사람의 목록·상세에만 보인다 ────────
+
+def _list_name(portfolio_patch, caller="test-user-id", path="/api/report/list", mart_rows=()):
+    """목록을 한 번 부르고 LLY 요약의 name을 돌려준다. 스냅샷의 name은 공용 이름(일라이 릴리)이다."""
+    date_rows = [{"ticker": "LLY", "date": "2026-05-05"}]
+    summary_rows = [{"ticker": "LLY", "date": "2026-05-05", "data": SAMPLE_SUMMARY}]
+    with patch.dict(app.dependency_overrides, {get_current_user_or_api_key: lambda: caller}), \
+         patch("routers.report.query", side_effect=[date_rows, summary_rows]), \
+         patch("services.consensus.query", return_value=list(mart_rows)), \
+         patch("routers.report._auth_svc.get_user_by_id", return_value={"role": "admin"}), \
+         patch("routers.report.storage.expected_report_dates", return_value={}), \
+         patch("routers.report.cache_svc.get_list", side_effect=lambda uid, f: f()), \
+         portfolio_patch:
+        resp = client.get(path)
+    assert resp.status_code == 200
+    return resp.json()["stocks"]["LLY"]["summary"]["name"]
+
+
+def _named_portfolio(custom_name):
+    return {"stocks": [{**FULL_PORTFOLIO["stocks"][0], "name": custom_name or "일라이 릴리",
+                        "custom_name": custom_name}], "watchlist": []}
+
+
+@pytest.mark.parametrize("mart_rows", [
+    [], [{"ticker": "LLY", "target_mean": 1000.0, "target_high": None, "target_low": None, "buy": 1, "hold": 0, "sell": 0}],
+])
+def test_list_reports_shows_my_custom_name(mart_rows):
+    p = patch("routers.report.storage.get_full_portfolio", return_value=_named_portfolio("내 릴리"))
+    assert _list_name(p, mart_rows=mart_rows) == "내 릴리"
+
+
+def test_list_reports_keeps_shared_name_without_custom_name():
+    p = patch("routers.report.storage.get_full_portfolio", return_value=_named_portfolio(None))
+    assert _list_name(p) == "일라이 릴리"
+
+
+def test_list_reports_all_scope_and_api_key_keep_shared_name():
+    # 관리자 본인이 개인 이름을 정했어도 전체 목록은 공용 이름이다.
+    with patch("routers.report.storage.get_all_stocks", return_value=_named_portfolio("내 릴리")["stocks"]):
+        for caller, path in (("test-user-id", "/api/report/list?scope=all"), (_API_KEY_USER_ID, "/api/report/list")):
+            p = patch("routers.report.storage.get_global_portfolio", return_value=FULL_PORTFOLIO)
+            assert _list_name(p, caller=caller, path=path) == "일라이 릴리"
+
+
+def test_get_report_custom_name_is_per_user_and_does_not_touch_shared_cache():
+    custom_names = {"user-a": "내 릴리"}
+    calls = []
+
+    def fake_query(sql, params=()):
+        calls.append((sql, params))
+        if "FROM snapshots" in sql:
+            return [{"data": dict(SAMPLE_SUMMARY)}]
+        name = next((custom_names[p] for p in params if p in custom_names), None)
+        return [{"enriched_at": None, "is_etf": False, "analyst_target": False, "custom_name": name}]
+
+    snapshots = OrderedDict()
+    names = []
+    with patch("routers.report.query", side_effect=fake_query), \
+         patch("services.consensus.query", return_value=[]), \
+         patch("routers.report.cache_svc._snapshots", snapshots):
+        for caller in ("user-a", "user-b", _API_KEY_USER_ID):
+            with patch.dict(app.dependency_overrides, {get_current_user_or_api_key: lambda c=caller: c}):
+                resp = client.get("/api/report/LLY/2026-05-05")
+            assert resp.status_code == 200
+            names.append(resp.json()["summary"]["name"])
+
+    assert names == ["내 릴리", "일라이 릴리", "일라이 릴리"]
+    assert snapshots["LLY/2026-05-05"]["name"] == "일라이 릴리"
+    # 스냅샷은 한 번만 읽고(이후 캐시), 사람마다 tickers 조회 한 번뿐이다.
+    assert [("FROM snapshots" in sql) for sql, _ in calls] == [True, False, False, False]
+    # API 키 표식은 uuid가 아니므로 SQL로 넘기지 않는다.
+    assert _API_KEY_USER_ID not in calls[-1][1] and None in calls[-1][1]
 
 
 # ── get_report: 목표가·의견수 정본 = daily_consensus_mart (as-of-date) ──────────

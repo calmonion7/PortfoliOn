@@ -274,6 +274,9 @@ def list_reports(scope: str = "mine", user_id: str = Depends(get_current_user_or
                         if row.get(k) is not None:
                             summary[k] = row[k]
             stock_info = portfolio_stocks.get(ticker) or portfolio_watchlist.get(ticker) or {}
+            # custom_name은 내 목록(get_full_portfolio)에만 있다 — scope=all·API 키는 공용 이름 그대로.
+            if summary and stock_info.get("custom_name"):
+                summary = {**summary, "name": stock_info["custom_name"]}
             result[ticker] = _mk_entry(ticker, dates, category, stock_info, summary)
 
         for ticker, stock in portfolio_stocks.items():
@@ -487,7 +490,7 @@ def get_us_insider_route(ticker: str, user_id: str = Depends(get_current_user_or
 
 
 @router.get("/report/{ticker}/{date_str}")
-def get_report(ticker: str, date_str: str, _: str = Depends(get_current_user_or_api_key)):
+def get_report(ticker: str, date_str: str, user_id: str = Depends(get_current_user_or_api_key)):
     # 경로 조각을 검증 없이 넘기면 `snapshots.date`(date 컬럼) 캐스트에서 InvalidDatetimeFormat이
     # 미포착 예외로 올라가 500이 된다(B80, 라이브 실측). 형제 analyst_reports.get_detail과 같은 가드이며,
     # 반드시 cache_svc.get_snapshot **앞**에 있어야 한다 — 뒤에 두면 로더가 이미 DB에 닿는다.
@@ -503,8 +506,18 @@ def get_report(ticker: str, date_str: str, _: str = Depends(get_current_user_or_
     # 목록·대시보드와 동일 헬퍼를 호출해 세 화면의 값 정합을 코드 구조로 보장한다.
     summary = consensus_svc.apply_asof(summary, upper, date_str)
     enriched_at = None
-    ea_rows = query("SELECT enriched_at, is_etf, analyst_target FROM tickers WHERE ticker = %s", (upper,))
-    summary = dict(summary)
+    ea_rows = query(
+        """
+        SELECT t.enriched_at, t.is_etf, t.analyst_target, us.custom_name
+        FROM tickers t
+        LEFT JOIN user_stocks us ON us.ticker = t.ticker AND us.user_id = %s
+        WHERE t.ticker = %s
+        """,
+        (None if user_id == _API_KEY_USER_ID else user_id, upper),  # API 키 표식은 uuid가 아니다
+    )
+    summary = dict(summary)  # 모두가 함께 쓰는 스냅샷 캐시의 dict는 고치지 않는다
+    if ea_rows and ea_rows[0].get("custom_name"):
+        summary["name"] = ea_rows[0]["custom_name"]
     summary["is_etf"] = bool(ea_rows[0].get("is_etf")) if ea_rows else False
     summary["analyst_target"] = bool(ea_rows[0].get("analyst_target")) if ea_rows else False
     if ea_rows and ea_rows[0].get("enriched_at"):
