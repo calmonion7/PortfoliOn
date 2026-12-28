@@ -41,6 +41,16 @@ def test_get_quote_returns_expected_fields():
     assert "prev_close" in result
     assert "daily_change" in result
 
+@pytest.mark.parametrize("short_name", ["", None])
+def test_get_quote_name_is_ticker_when_provider_has_none(short_name):
+    mock = _make_mock_ticker()
+    mock.info["shortName"] = short_name
+    with patch("services.market.yf.Ticker", return_value=mock):
+        from services import market
+        result = market.get_quote("ZZCHECK")
+    assert result["price"] == 150.0
+    assert result["name"] == "ZZCHECK"
+
 def test_get_financials_returns_four_quarters():
     with patch("services.market.yf.Ticker", return_value=_make_mock_ticker()):
         from services import market

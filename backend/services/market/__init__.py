@@ -96,7 +96,7 @@ def _get_quote_uncached(ticker: str, market: str = "US", exchange: str = "", _t=
             ytd_return = ((current - ytd_start) / ytd_start * 100) if ytd_start else None
             return {
                 "ticker": ticker,
-                "name": info.get("shortName", ticker),
+                "name": info.get("shortName") or ticker,
                 "price": current,
                 "prev_close": round(prev_close, 2) if prev_close else None,
                 "daily_change": f"{daily_change_pct:+.2f}%" if daily_change_pct is not None else "N/A",

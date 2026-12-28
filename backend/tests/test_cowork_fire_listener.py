@@ -8,8 +8,11 @@
 import importlib.util
 import json
 import os
+import re
 import signal
+import stat
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -121,74 +124,91 @@ def test_running_run_log_is_not_truncated_by_next_fire(listener):
     assert (first / "run.log").read_text() == "FIRST RUN OUTPUT"
 
 
-def test_api_key_never_in_argv_or_prompt(listener):
-    """③ API 키 **값**이 argv에도 stdin 프롬프트에도 없고, env로만 자식에게 간다 (task#349).
+def _mcp_config(proc):
+    """세션에 넘긴 mcp.json — argv가 가리키는 바로 그 파일을 읽는다."""
+    return Path(proc.args[proc.args.index("--mcp-config") + 1])
 
-    task#254는 argv 노출(L2)만 닫고 키를 stdin 프롬프트에 실었다. 그 판은 `claude -p`가
-    명령을 에코하지 않아 무해했지만, OpenCode `run`은 실행한 bash 명령을 run.log(0644)에
-    에코하므로 프롬프트의 키가 **평문 로그로 샌다**(task#348 실측 — 26청크 로그 전부).
-    그래서 전달 매체를 env로 옮긴다.
 
-    ⚠️ 옛 단언 `FAKE_KEY in stdin`을 뒤집으면서 그것이 증명하던 성질(「키가 실제로 자식에게
-    전달된다」)이 사라지지 않도록 **env 단언을 대체로** 둔다 — 없으면 키를 통째로 빠뜨려도
-    이 테스트가 초록이 된다.
+def _gate_args(proc):
+    return json.loads(_mcp_config(proc).read_text())["mcpServers"]["portfolion"]["args"]
+
+
+def test_api_key_never_reaches_the_session(listener):
+    """③ API 키 값은 argv·프롬프트·환경·mcp.json 어디에도 없다 — 키는 앱 창구가 env 파일에서 직접 읽는다.
+
+    「키를 통째로 빠뜨려도 초록」이 되지 않도록, 창구가 그 파일의 자리를 넘겨받는지를 함께 단언한다.
     """
     listener._spawn_claude("trigger")
     proc = listener._calls[-1]
     assert not any(FAKE_KEY in str(a) for a in proc.args), f"argv에 키 노출: {proc.args}"
     assert FAKE_KEY not in proc.stdin.written.decode(), "프롬프트에 키 값이 남아 있다"
-    assert proc.kwargs["env"]["PORTFOLION_API_KEY"] == FAKE_KEY, "키가 자식 env로 전달되지 않았다"
+    assert FAKE_KEY not in str(proc.kwargs["env"]), "환경에 키 값이 남아 있다"
+    assert "PORTFOLION_API_KEY" not in proc.kwargs["env"]
+    assert FAKE_KEY not in _mcp_config(proc).read_text()
+    args = _gate_args(proc)
+    assert args[args.index("--env-file") + 1] == str(listener.ENV_FILE), "창구가 키를 읽을 자리를 모른다"
     assert proc.stdin.closed, "stdin을 닫지 않으면 claude가 프롬프트 끝을 못 본다"
 
 
-# ── 시크릿 env 주입 (task#349) ────────────────────────────────────────
+# ── 세션 환경과 앱 창구 설정 ────────────────────────────────────────
 
-def test_env_injection_preserves_parent_environment(listener, monkeypatch):
-    """ⓐ 자식 env는 부모 환경 **위에** 키를 얹은 것이다.
-
-    `env={"PORTFOLION_API_KEY": ...}` 처럼 통째로 갈아끼우면 PATH가 사라져 실행기 자체가
-    뜨지 않는다(무음 고장). 부모 env 보존이 이 축의 본체다.
-    """
-    monkeypatch.setenv("FORGE_PROBE_VAR", "kept")
+def test_session_env_carries_only_the_listed_names(listener, monkeypatch):
+    """ⓐ PATH·HOME 등 실행에 필요한 것은 남고(없으면 실행기가 안 뜬다), 목록 밖 변수는 넘어가지 않는다."""
+    monkeypatch.setenv("FORGE_PROBE_VAR", "dropped")
+    monkeypatch.setenv("CLAUDE_USAGE_DIR", "/tmp/usage")
     listener._spawn_claude("trigger")
     env = listener._calls[-1].kwargs["env"]
-    assert env["FORGE_PROBE_VAR"] == "kept", "부모 환경을 갈아끼웠다 — PATH도 함께 사라진다"
-    assert env["PORTFOLION_API_KEY"] == FAKE_KEY
+    assert env["PATH"] == os.environ["PATH"] and env["HOME"] == os.environ["HOME"]
+    assert env["CLAUDE_USAGE_DIR"] == "/tmp/usage"
+    assert set(env) <= {"HOME", "USER", "LOGNAME", "PATH", "LANG", "TMPDIR", "SHELL",
+                        "CLAUDE_BIN", "CLAUDE_P_TAG", "CLAUDE_USAGE_DIR"}, sorted(env)
 
 
-def test_prompt_references_env_var_not_literal(listener):
-    """ⓑ 프롬프트의 `{{COWORK_API_KEY}}` 자리는 **값이 아니라 변수 참조**로 남는다.
-
-    치환을 그냥 지우면 자리표시자가 그대로 남아 세션이 literal `{{COWORK_API_KEY}}`를
-    헤더로 보내 401이 된다 — 「키가 없다」와 「키를 못 읽는다」를 가르는 축이다.
-    """
+def test_prompt_file_is_sent_unchanged(listener):
+    """ⓑ 프롬프트 파일은 치환 없이 그대로 실린다."""
     listener._spawn_claude("trigger")
     prompt = listener._calls[-1].stdin.written.decode()
-    assert "{{COWORK_API_KEY}}" not in prompt, "자리표시자가 치환되지 않은 채 남았다"
-    assert "$PORTFOLION_API_KEY" in prompt, "프롬프트가 env 변수를 참조하지 않는다"
+    assert prompt.startswith(listener.PROMPT_FILE.read_text())
+
+
+def test_mcp_config_is_owner_only_and_names_the_gate(listener):
+    """mcp.json은 0600이고, 창구 하나만 지금 도는 파이썬으로 띄운다."""
+    proc, workdir = listener._spawn_proc("trigger")
+    path = _mcp_config(proc)
+    assert path == workdir / "mcp.json"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    servers = json.loads(path.read_text())["mcpServers"]
+    assert list(servers) == ["portfolion"]
+    assert servers["portfolion"]["command"] == sys.executable
+    assert servers["portfolion"]["args"][0] == str(listener.GATE_FILE)
+    assert listener.GATE_FILE == REPO / "scripts" / "cowork-api-tool.py" and listener.GATE_FILE.exists()
+
+
+def test_each_chunk_gives_the_gate_only_its_own_tickers(listener):
+    """청크마다 그 종목만 창구에 넘어간다. 대상 없는 회차는 --tickers가 없다."""
+    listener._run_chunks("야간", ["AAA", "BBB", "CCC"], "sonnet", 2)
+    got = [_gate_args(p) for p in listener._calls]
+    assert [a[a.index("--tickers") + 1] for a in got] == ["AAA,BBB", "CCC"]
+    listener._spawn_claude("평범한 트리거")
+    assert "--tickers" not in _gate_args(listener._calls[-1])
+
+
+def test_files_the_listener_needs_are_deployed_together():
+    """리스너가 읽는 두 파일이 실행 자리로 함께 복사된다 — 빠지면 배포 뒤 모든 fire가 500이다."""
+    mod = _load()
+    line = re.search(r"^RUNTIME_FILES=(.*)$", (REPO / "deploy" / "taebro.env").read_text(), re.M).group(1)
+    for path in (LISTENER, mod.PROMPT_FILE, mod.GATE_FILE):
+        assert str(path.relative_to(REPO)) in line.split()
 
 
 def test_run_log_is_owner_only(listener):
     """ⓒ run.log는 0600으로 생성된다 — 실행기가 명령을 에코해도 타 사용자가 못 읽는다."""
-    import stat as _stat
     workdir = Path(listener._spawn_claude("trigger"))
-    mode = _stat.S_IMODE((workdir / "run.log").stat().st_mode)
+    mode = stat.S_IMODE((workdir / "run.log").stat().st_mode)
     assert mode == 0o600, f"run.log 모드가 {oct(mode)} — 0600이어야 한다"
 
 
-def test_secret_handling_identical_for_both_runners(listener):
-    """ⓓ 키 은닉은 실행기 분기와 **독립**이다 — OpenCode 경로에서도 동일하다.
-
-    원 결함이 OpenCode에서만 드러났기 때문에 claude 경로만 고치고 끝낼 위험이 있다.
-    """
-    for model in ("opus", "opencode/muse-spark-1.3-contributor-free"):
-        proc, workdir = listener._spawn_proc("트리거", model)
-        assert FAKE_KEY not in proc.stdin.written.decode(), f"{model}: 프롬프트에 키 값"
-        assert proc.kwargs["env"]["PORTFOLION_API_KEY"] == FAKE_KEY, f"{model}: env 미주입"
-        assert not any(FAKE_KEY in str(a) for a in proc.args), f"{model}: argv에 키"
-
-
-# ── 실행기 분기: claude -p vs OpenCode (task#348) ──────────────────────
+# ── 실행 인자 ──────────────────────────────────────────────────────
 
 def test_runner_argv_claude_is_native_absolute_path(listener, monkeypatch):
     """ⓑ `/` 없는 model(예: opus)의 argv[0]은 네이티브 `~/.local/bin/claude` **절대경로**다 (task#389).
@@ -201,10 +221,25 @@ def test_runner_argv_claude_is_native_absolute_path(listener, monkeypatch):
     래퍼가 있을 때(argv[0]=래퍼, 진짜 실행 파일은 환경 CLAUDE_BIN 의 같은 절대경로)는 아래 wrapper 테스트가 잰다.
     """
     monkeypatch.setenv("CLAUDE_P_WRAPPER", "/nonexistent/claude-p")
-    assert listener._runner_argv("opus") == [
-        str(Path.home() / ".local" / "bin" / "claude"), "-p", "--model", "opus",
-        "--allowedTools", "Bash,WebSearch,WebFetch,Read,Write",
-    ]
+    assert listener._runner_argv("opus", MCP) == [NATIVE, "-p", "--model", "opus"] + CLAUDE_TOOLS
+
+
+def test_session_tools_are_web_and_the_app_gate_only(listener):
+    """세션이 쓰는 도구는 웹 2개와 창구 2개뿐이다."""
+    argv = listener._runner_argv("opus", MCP)
+
+    def value(flag):
+        assert argv.count(flag) == 1, flag
+        return argv[argv.index(flag) + 1]
+
+    assert value("--tools").split(",") == ["WebSearch", "WebFetch"]
+    assert set(value("--allowedTools").split(",")) == {
+        "WebSearch", "WebFetch", "mcp__portfolion__api_get", "mcp__portfolion__api_write"}
+    assert "--strict-mcp-config" in argv and value("--mcp-config") == MCP
+    assert value("--setting-sources") == "project"
+    assert not re.search(r"\b(Bash|Read|Write|Edit)\b", " ".join(argv)), argv
+    for host in ("localhost", "127.0.0.1", "host.docker.internal", "portfolion.taebro.com"):
+        assert f"WebFetch(domain:{host})" in value("--disallowedTools").split(",")
 
 
 def _wrapper_file(tmp_path):
@@ -215,27 +250,34 @@ def _wrapper_file(tmp_path):
 
 
 NATIVE = str(Path.home() / ".local" / "bin" / "claude")
-CLAUDE_TOOLS = ["--allowedTools", "Bash,WebSearch,WebFetch,Read,Write"]
+MCP = "/run/mcp.json"
+CLAUDE_TOOLS = [
+    "--tools", "WebSearch,WebFetch",
+    "--allowedTools", "WebSearch,WebFetch,mcp__portfolion__api_get,mcp__portfolion__api_write",
+    "--disallowedTools", "WebFetch(domain:localhost),WebFetch(domain:127.0.0.1),"
+                         "WebFetch(domain:host.docker.internal),WebFetch(domain:portfolion.taebro.com)",
+    "--strict-mcp-config", "--mcp-config", MCP, "--setting-sources", "project",
+]
 
 
 def test_wrapper_runner_argv_is_the_wrapper_when_executable(listener, monkeypatch, tmp_path):
     """공용 래퍼(taebro-infra bin/claude-p)가 실행 가능하면 argv[0] 만 래퍼 — 나머지 인자는 그대로다."""
     w = _wrapper_file(tmp_path)
     monkeypatch.setenv("CLAUDE_P_WRAPPER", str(w))
-    assert listener._runner_argv("opus") == [str(w), "-p", "--model", "opus"] + CLAUDE_TOOLS
+    assert listener._runner_argv("opus", MCP) == [str(w), "-p", "--model", "opus"] + CLAUDE_TOOLS
 
 
 def test_wrapper_absent_runner_argv_stays_the_native_absolute_path(listener, monkeypatch, tmp_path):
     """래퍼가 없거나 실행 불가이면 지금과 같다 — 기록 때문에 루틴이 멈추지 않게."""
     monkeypatch.setenv("CLAUDE_P_WRAPPER", str(tmp_path / "없음"))
-    assert listener._runner_argv("opus") == [NATIVE, "-p", "--model", "opus"] + CLAUDE_TOOLS
+    assert listener._runner_argv("opus", MCP) == [NATIVE, "-p", "--model", "opus"] + CLAUDE_TOOLS
     w = _wrapper_file(tmp_path)
     w.chmod(0o644)
     monkeypatch.setenv("CLAUDE_P_WRAPPER", str(w))
-    assert listener._runner_argv("opus")[0] == NATIVE
+    assert listener._runner_argv("opus", MCP)[0] == NATIVE
 
 
-def test_wrapper_spawn_env_carries_native_bin_and_tag_for_claude_only(listener, monkeypatch, tmp_path):
+def test_wrapper_spawn_env_carries_native_bin_and_tag(listener, monkeypatch, tmp_path):
     """래퍼는 진짜 claude 를 환경 CLAUDE_BIN 으로 찾는다 — PATH 의 깨진 npm claude 를 집지 않게 네이티브 절대경로를 건넨다(task#389)."""
     w = _wrapper_file(tmp_path)
     monkeypatch.setenv("CLAUDE_P_WRAPPER", str(w))
@@ -243,26 +285,15 @@ def test_wrapper_spawn_env_carries_native_bin_and_tag_for_claude_only(listener, 
     assert proc.args[0] == str(w)
     assert proc.kwargs["env"]["CLAUDE_BIN"] == NATIVE
     assert proc.kwargs["env"]["CLAUDE_P_TAG"] == "portfolion/cowork-fire"
-    assert proc.kwargs["env"]["PORTFOLION_API_KEY"] == FAKE_KEY  # 기존 키 주입은 그대로
-    proc, _ = listener._spawn_proc("트리거", "opencode/x")
-    assert proc.args[0].endswith("opencode")
-    assert "CLAUDE_P_TAG" not in proc.kwargs["env"]
-    assert "CLAUDE_BIN" not in proc.kwargs["env"]
 
 
-def test_wrapper_preflight_probes_the_native_claude_not_the_wrapper(listener, monkeypatch, tmp_path):
+def test_wrapper_fire_preflight_probes_the_native_claude_not_the_wrapper(real_exec, monkeypatch, tmp_path):
     """`--version` 사전 점검 대상은 래퍼가 아니라 진짜 실행 파일이다 — 래퍼로 하면 점검마다 빈 기록 줄이 남고 네이티브 고장을 못 잡을 수 있다."""
-    w = _wrapper_file(tmp_path)
-    monkeypatch.setenv("CLAUDE_P_WRAPPER", str(w))
-    assert listener._runner_exe("opus") == NATIVE
-    assert listener._runner_exe("opencode/muse-spark-1.3-contributor-free").endswith("opencode")
-
-
-def test_wrapper_fire_preflight_ignores_argv0_even_when_it_is_the_wrapper(real_exec, monkeypatch, tmp_path):
-    """fire 핸들러는 `_runner_argv(...)[0]`이 아니라 `_runner_exe` 로 점검한다 — argv[0] 이 깨져 있어도(래퍼 자리) 점검은 정상 실행기를 본다."""
-    monkeypatch.setattr(real_exec, "_runner_argv", lambda model: [str(_broken_runner(tmp_path)), "-p", "--model", model])
-    monkeypatch.setattr(real_exec, "_runner_exe", lambda model: str(_healthy_runner(tmp_path)))
-    # 전량 모드는 큐 적재만 하고(fixture 가 `_enqueue_chunks` 를 바꿔치기) 스폰하지 않는다 — argv[0] 이 깨져 있어도 점검 결과만 본다.
+    broken_dir = tmp_path / "wrapper"
+    broken_dir.mkdir()
+    monkeypatch.setenv("CLAUDE_P_WRAPPER", str(_broken_runner(broken_dir)))
+    monkeypatch.setattr(real_exec, "CLAUDE_BIN", str(_healthy_runner(tmp_path)))
+    # 전량 모드는 큐 적재만 하고(fixture 가 `_enqueue_chunks` 를 바꿔치기) 스폰하지 않는다 — 래퍼가 깨져 있어도 점검 결과만 본다.
     code, body = _post_fire(real_exec, {"text": "야간", "tickers": ["A"], "model": "sonnet"})
     assert code == 200 and body == {"ok": True, "run": "queued", "chunks": 1}, body
     assert len(real_exec._enqueued) == 1
@@ -272,24 +303,15 @@ def test_wrapper_never_leaves_a_path_based_claude_in_argv(listener, monkeypatch,
     """어느 조건에서도 argv[0] 은 래퍼 또는 네이티브 절대경로다 — PATH 기반 `claude` 문자열은 없다(task#389 규칙)."""
     for wrapper in (str(_wrapper_file(tmp_path)), "/nonexistent/claude-p"):
         monkeypatch.setenv("CLAUDE_P_WRAPPER", wrapper)
-        argv0 = listener._runner_argv("opus")[0]
+        argv0 = listener._runner_argv("opus", MCP)[0]
         assert argv0 in (wrapper, NATIVE) and argv0 != "claude"
 
 
-def test_runner_argv_opencode_branch(listener):
-    """ⓐ `/` 포함 model은 `opencode run -m <model> --auto`로 분기한다."""
-    argv = listener._runner_argv("opencode/muse-spark-1.3-contributor-free")
-    assert argv[0].endswith("opencode")
-    assert argv[1:] == ["run", "-m", "opencode/muse-spark-1.3-contributor-free", "--auto"]
-
-
-def test_spawn_proc_stdin_prompt_same_for_both_runners(listener):
-    """ⓒ 두 실행기 모두 프롬프트가 같은 방식(stdin, 닫힘)으로 전달된다."""
-    proc1, _ = listener._spawn_proc("트리거텍스트", "opus")
-    proc2, _ = listener._spawn_proc("트리거텍스트", "opencode/x")
-    for proc in (proc1, proc2):
-        assert proc.stdin.closed
-        assert "트리거텍스트" in proc.stdin.written.decode()
+def test_spawn_proc_passes_the_prompt_by_stdin(listener):
+    """ⓒ 프롬프트는 stdin으로 전달되고 닫힌다."""
+    proc, _ = listener._spawn_proc("트리거텍스트", "opus")
+    assert proc.stdin.closed
+    assert "트리거텍스트" in proc.stdin.written.decode()
 
 
 def test_no_payment_method_is_treated_as_limit(listener, tmp_path):
@@ -593,9 +615,9 @@ def real_exec(listener, monkeypatch):
 
 
 def _point_runner_at(listener, monkeypatch, path):
-    # 사전 점검은 `_runner_exe`(진짜 실행 파일)를 본다 — argv[0] 이 래퍼여도 점검 대상은 래퍼가 아니다(아래 wrapper 테스트).
-    monkeypatch.setattr(listener, "_runner_argv", lambda model: [str(path), "-p", "--model", model])
-    monkeypatch.setattr(listener, "_runner_exe", lambda model: str(path))
+    # 래퍼가 깔린 호스트에서도 스폰이 이 파일로 가도록 래퍼 경로를 없는 곳으로 고정한다.
+    monkeypatch.setenv("CLAUDE_P_WRAPPER", "/nonexistent/claude-p")
+    monkeypatch.setattr(listener, "CLAUDE_BIN", str(path))
 
 
 def test_broken_runner_fails_bulk_fire_with_500_and_empty_queue(real_exec, monkeypatch, tmp_path):
@@ -629,6 +651,73 @@ def test_healthy_runner_keeps_200_paths(real_exec, monkeypatch, tmp_path):
     code, body = _post_fire(real_exec, {"text": "야간", "tickers": ["A"], "model": "sonnet"})
     assert code == 200 and body == {"ok": True, "run": "queued", "chunks": 1}, body
     assert len(real_exec._enqueued) == 1
+
+
+# ── fire 요청 검사 ───────────────────────────────────────────────────
+
+@pytest.fixture
+def ready(real_exec, monkeypatch, tmp_path):
+    """실행기가 정상인 리스너 — 거부가 사전 점검 때문이 아님을 보장하고, 단일 스폰도 기록한다."""
+    _point_runner_at(real_exec, monkeypatch, _healthy_runner(tmp_path))
+    spawned = []
+    monkeypatch.setattr(real_exec, "_spawn_claude", lambda *a: spawned.append(a) or "/run")
+    real_exec._spawned = spawned
+    return real_exec
+
+
+@pytest.mark.parametrize("extra", [{}, {"tickers": ["A"]}])
+def test_slash_model_is_refused_with_a_reason(ready, extra):
+    code, body = _post_fire(ready, {"text": "t", "model": "opencode/x", **extra})
+    assert code == 400 and body["ok"] is False and "opencode/x" in body["error"], body
+    assert ready._spawned == [] and ready._enqueued == []
+
+
+def test_malformed_tickers_are_dropped_and_logged(ready, capsys):
+    code, body = _post_fire(ready, {"text": "t", "tickers": ["AAA", "나쁜 값\n둘째 줄", "", "-X", None, "BRK.B"]})
+    assert code == 200, body
+    assert ready._enqueued[0][1] == ["AAA", "BRK.B"]
+    line = [ln for ln in capsys.readouterr().out.splitlines() if "티커 형식" in ln]
+    assert len(line) == 1 and "4건" in line[0] and "나쁜 값" in line[0], line
+
+
+@pytest.mark.parametrize("tickers", [["나쁜 값", "--base"], [], "AAA"])
+def test_request_without_a_usable_target_is_refused(ready, tickers):
+    """대상을 정한 요청에서 쓸 종목이 없으면 거부한다 — 대상 없는 단일 회차로 넘어가지 않는다."""
+    code, body = _post_fire(ready, {"text": "t", "tickers": tickers})
+    assert code == 400 and body["ok"] is False and "대상 종목" in body["error"], body
+    assert ready._spawned == [] and ready._enqueued == []
+
+
+def test_ticker_format_matches_the_gate(listener):
+    """창구는 형식 밖 티커를 받으면 뜨지 않는다 — 리스너가 넘기는 형식이 창구와 같아야 한다."""
+    spec = importlib.util.spec_from_file_location("cowork_api_tool", listener.GATE_FILE)
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    assert listener._TICKER.pattern == gate._TICKER.pattern
+
+
+@pytest.mark.parametrize("extra", [{}, {"tickers": ["A"]}])
+def test_missing_gate_file_is_reported_with_500(ready, monkeypatch, tmp_path, extra):
+    monkeypatch.setattr(ready, "GATE_FILE", tmp_path / "없음.py")
+    code, body = _post_fire(ready, {"text": "t", **extra})
+    assert code == 500 and "없음.py" in body["error"], body
+    assert ready._spawned == [] and ready._enqueued == []
+
+
+def test_missing_app_key_is_reported_with_500(ready, monkeypatch):
+    monkeypatch.setattr(ready, "_env_value", lambda key: "" if key == "COWORK_API_KEY" else "tok")
+    code, body = _post_fire(ready, {"text": "t"})
+    assert code == 500 and "COWORK_API_KEY" in body["error"], body
+    assert ready._spawned == []
+
+
+@pytest.mark.parametrize("model,tickers", [("opencode/x", ["AAA"]), ("sonnet", ["AAA", "나쁜 값"])])
+def test_resume_refuses_what_fire_would_refuse(listener, capsys, model, tickers):
+    """이어받기 상태 파일도 fire와 같은 검사를 거친다 — 거부한 파일은 지워 다음 기동에 다시 걸리지 않는다."""
+    listener._save_state("야간", tickers, model, 1, 0, None)
+    assert listener._load_resume_job() is None
+    assert "이어받기 생략" in capsys.readouterr().out
+    assert listener._load_state() is None
 
 
 def test_paths_live_under_the_runtime_place():

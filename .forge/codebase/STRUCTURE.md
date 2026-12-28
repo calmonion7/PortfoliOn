@@ -377,7 +377,7 @@ frontend/
 | `capture-<슬러그>.{js,mjs}` | 육안 확인용 스크린샷 캡처 | `capture-tech322-m278.mjs` · `capture-ux.js` |
 | `<슬러그>-baseline-tags.txt` | 프로브 baseline 동결(래칫 비교 대상) | `uat311-baseline-tags.txt` |
 | `audit_*.py` | 정적 감사 | `audit_unauth_endpoints.py` |
-| 운영 | DDNS·리스너·비밀 회전 (옛 배포·자동기동 스크립트 `auto-deploy-poll.sh`·`runner-deploy.sh`·`start-docker-compose.sh`·`apply-docker-autostart.sh`는 task#386에서 은퇴·삭제) | `ddns_update.sh` · `cowork-fire-listener.py` · `rotate-postgres-password.sh` · 1회성 `cutover/01-retire-launchd.sh`·`cutover/02-prod-cutover.sh` |
+| 운영 | DDNS·리스너·비밀 회전 (옛 배포·자동기동 스크립트 `auto-deploy-poll.sh`·`runner-deploy.sh`·`start-docker-compose.sh`·`apply-docker-autostart.sh`는 task#386에서 은퇴·삭제) | `ddns_update.sh` · `cowork-fire-listener.py` · `cowork-api-tool.py`(루틴 세션의 앱 창구) · `rotate-postgres-password.sh` · 1회성 `cutover/01-retire-launchd.sh`·`cutover/02-prod-cutover.sh` |
 | `test_*.py` | 저장소 루트 스크립트의 pytest 가드 (실행은 `backend/.venv`) | `test_fire_listener_logging.py` (옛 `test_deploy_guard.py`는 task#386 은퇴) |
 | 데이터 | 일회성 복구·백테스트·A/B 하네스 | `repair-005930-snapshots.py` · `kospi_signal_backtest.py` · `enrich-ab.py`(ARCHITECTURE.md §4.4 enrich 이력 A/B) · `ab-*.py`(§4.4 발행 레인 A/B — 쓰기 차단 프록시) |
 | 프롬프트 | 루틴 정의 · A/B 검수 팔 지시 | `cowork-routine-prompt.md` · `review-prompt.md`(task#350 H1 팔) |

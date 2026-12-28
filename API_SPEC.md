@@ -350,8 +350,8 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
 
 | 필드 | 타입 | 기본 | 설명 |
 |---|---|---|---|
-| `tickers` | `string[]` | 없음(생략) | 전량 모드 대상 종목. **있으면** 리스너가 `chunk`개씩 잘라 세션을 **순차** 스폰하고, 각 세션 프롬프트에 `[대상 종목]` 블록으로 자기 청크만 싣는다. 없으면 기존대로 1세션 논블로킹 스폰. |
-| `model` | `string` | `"opus"` | 세션 모델 — `/` 포함이면 리스너가 OpenCode(`opencode run -m <model> --auto`)로, 아니면 기존 `claude -p --model <model>`로 스폰한다(task#348). 07:05·20:42 회차·admin 수동 fire·야간 갱신 회차(`cowork_enrich_nightly`)·온디맨드 갱신 모두 `"opus"`(task#345 A/B 대조로 확정 → 야간도 task#350에서 opus로 복귀; task#348의 무료 모델 시도는 그때 철회됐다). |
+| `tickers` | `string[]` | 없음(생략) | 전량 모드 대상 종목. **있으면** 리스너가 `chunk`개씩 잘라 세션을 **순차** 스폰하고, 각 세션 프롬프트에 `[대상 종목]` 블록으로 자기 청크만 싣는다. 세션은 그 청크의 종목만 저장·재생성할 수 있다. 티커 형식이 아닌 대상은 빼고, 남는 것이 없으면(빈 목록 포함) 리스너가 `400`으로 거부한다. 없으면 기존대로 1세션 논블로킹 스폰. |
+| `model` | `string` | `"opus"` | 세션 모델 — `claude -p --model <model>`에 그대로 넘긴다. `/`가 든 값은 리스너가 `400`으로 거부한다. 07:05·20:42 회차·admin 수동 fire·야간 갱신 회차(`cowork_enrich_nightly`)·온디맨드 갱신 모두 `"opus"`. |
 | `chunk` | `int` | `5` | 청크당 종목 수. |
 
 **Response `200`**
@@ -360,7 +360,7 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
 ```
 (`text` 생략/빈값이면 응답은 `{ "ok": true, "text": "수동 트리거 — 프롬프트에 정의된 전 정책을 순서대로 검토해 수행하라." }`)
 
-리스너의 응답은 모드에 따라 갈린다 — 기존 경로는 `{ "ok": true, "run": "<workdir>" }`, `tickers`가 실린 전량 모드는 `{ "ok": true, "run": "queued", "chunks": <청크 수> }`(청크 수 = ⌈len(tickers)/chunk⌉).
+리스너의 응답은 모드에 따라 갈린다 — 기존 경로는 `{ "ok": true, "run": "<workdir>" }`, `tickers`가 실린 전량 모드는 `{ "ok": true, "run": "queued", "chunks": <청크 수> }`(청크 수 = ⌈len(tickers)/chunk⌉). 받을 수 없는 요청은 `400`, 실행기·앱 창구 파일·앱 키가 없으면 `500`이고 본문은 `{ "ok": false, "error": "<사유>" }`다.
 
 **Error `503`** — `COWORK_ROUTINE_FIRE_URL`/`COWORK_ROUTINE_FIRE_TOKEN` 미설정 (휴면)
 **Error `502`** — fire POST 실패 (서버 로그 확인)
@@ -586,14 +586,11 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
 ```json
 {
   "ticker": "AAPL",
-  "name": "Apple Inc.",
   "quantity": 10,
   "avg_cost": 150.0,
   "target_price": 220.0,
   "stop_price": 140.0,
   "competitors": ["MSFT", "GOOGL"],
-  "moat": "생태계 락인",
-  "growth_plan": "서비스 매출 확대",
   "market": "US",
   "exchange": "",
   "security_type": "EQUITY"
@@ -603,17 +600,17 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
 | `ticker` | string | ✅ | 종목 코드 (strip·자동 대문자 변환, `^[A-Za-z0-9.\-]{1,15}$` 형식 검증 — 공백/잡문자/빈값/과길이 거부) |
-| `name` | string | ✅ | 종목명 |
+| `name` | string | ❌ | 받기만 하고 저장하지 않는다. 종목명은 시세 제공처의 공식 이름이고, 얻지 못하면 저장된 이름, 그것도 없으면 티커다 |
 | `quantity` | float | ✅ | 보유 수량 |
 | `avg_cost` | float | ✅ | 평균 매입 단가 |
 | `target_price` | float\|null | ❌ | 사용자 목표가(익절, native 통화, 기본값: `null`) — 애널리스트 컨센서스 목표가와 별개 |
 | `stop_price` | float\|null | ❌ | 사용자 손절가(native 통화, 기본값: `null`) |
-| `competitors` | string[] | ❌ | 경쟁사 티커 목록 (기본값: `[]`) |
-| `moat` | string | ❌ | 경제적 해자 설명 (기본값: `""`) |
-| `growth_plan` | string | ❌ | 성장 계획 메모 (기본값: `""`) |
+| `competitors` | string[] | ❌ | 경쟁사 티커 목록 (기본값: `[]`). 티커 형식인 것만 대문자로 남기고 나머지는 버린다. 비어 있으면 저장된 목록을 유지한다 |
 | `market` | string | ❌ | 시장 구분 `US`\|`KR` (기본값: `"US"`) |
-| `exchange` | string | ❌ | KR 거래소 접미사 `KS`\|`KQ`(yfinance/키움 심볼용, 기본값: `""`) |
+| `exchange` | string | ❌ | KR 거래소 접미사 `KS`\|`KQ`(yfinance/키움 심볼용, 기본값: `""`). 영문 0~10자가 아니면 빈 값이 된다 |
 | `security_type` | string | ❌ | 증권 유형 `EQUITY`\|`ETF` (기본값: `"EQUITY"`) — `ETF`면 컨센서스 백필 없이 리포트만 생성 |
+
+사업분석 필드(`moat`·`growth_plan` 등)는 받지 않는다(보내면 무시). `PUT /api/stocks/{ticker}/enrich`로만 쓴다.
 
 **Response `201`**
 ```json
@@ -627,8 +624,6 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
   "exchange": "",
   "name": "Apple Inc.",
   "competitors": ["MSFT", "GOOGL"],
-  "moat": "생태계 락인",
-  "growth_plan": "서비스 매출 확대",
   "report_queued": true
 }
 ```
@@ -637,7 +632,7 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
 
 **Error `400`** — 이미 보유 중인 ticker
 
-**Error `422`** — `ticker`가 `^[A-Za-z0-9.\-]{1,15}$` 형식이 아닌 경우 (공백/잡문자/빈값/과길이) · `quantity`/`avg_cost`/`target_price`/`stop_price`가 NaN/Infinity인 경우 · KR 상장폐지 종목(등록 불가)
+**Error `422`** — `ticker`가 `^[A-Za-z0-9.\-]{1,15}$` 형식이 아닌 경우 (공백/잡문자/빈값/과길이) · `market`이 `US`\|`KR`이 아닌 경우 · `quantity`/`avg_cost`/`target_price`/`stop_price`가 NaN/Infinity인 경우 · KR 상장폐지 종목(등록 불가)
 
 ---
 
@@ -649,11 +644,13 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
 
 **Path Parameter:** `ticker` — 종목 코드
 
-**Request Body** — `POST /api/portfolio`와 동일한 스키마
+**Request Body** — `POST /api/portfolio`와 동일한 스키마. 종목명은 바뀌지 않는다.
 
-**Response `200`** — 수정된 종목 객체
+**Response `200`** — `POST`의 `201` 응답에서 `report_queued`를 뺀 모양. `name`은 저장된 이름이다.
 
 **Error `404`** — ticker 없음
+
+**Error `422`** — `POST /api/portfolio`와 같은 형식 검증
 
 ---
 
@@ -955,26 +952,40 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
 ```json
 {
   "ticker": "TSLA",
-  "name": "Tesla Inc.",
   "competitors": [],
-  "moat": "",
-  "growth_plan": ""
+  "market": "US",
+  "exchange": "",
+  "security_type": "EQUITY"
 }
 ```
 
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
 | `ticker` | string | ✅ | 종목 코드 (strip·자동 대문자 변환, `^[A-Za-z0-9.\-]{1,15}$` 형식 검증 — 공백/잡문자/빈값/과길이 거부) |
-| `name` | string | ✅ | 종목명 |
-| `competitors` | string[] | ❌ | 경쟁사 티커 목록 |
-| `moat` | string | ❌ | 경제적 해자 |
-| `growth_plan` | string | ❌ | 성장 계획 |
+| `name` | string | ❌ | 받기만 하고 저장하지 않는다. 종목명은 시세 제공처의 공식 이름이고, 얻지 못하면 저장된 이름, 그것도 없으면 티커다 |
+| `competitors` | string[] | ❌ | 경쟁사 티커 목록. 티커 형식인 것만 대문자로 남기고 나머지는 버린다. 비어 있으면 저장된 목록을 유지한다 |
+| `market` | string | ❌ | `US`\|`KR` (기본값: `"US"`) |
+| `exchange` | string | ❌ | KR 거래소 접미사. 영문 0~10자가 아니면 빈 값이 된다 (기본값: `""`) |
+| `security_type` | string | ❌ | `EQUITY`\|`ETF` (기본값: `"EQUITY"`) |
 
-**Response `201`** — 추가된 종목 객체
+사업분석 필드(`moat`·`growth_plan` 등)는 받지 않는다(보내면 무시).
+
+**Response `201`**
+```json
+{
+  "ticker": "TSLA",
+  "name": "Tesla Inc.",
+  "competitors": [],
+  "market": "US",
+  "exchange": "",
+  "security_type": "EQUITY",
+  "report_queued": true
+}
+```
 
 **Error `400`** — 이미 보유종목 또는 관심종목에 존재
 
-**Error `422`** — `ticker`가 `^[A-Za-z0-9.\-]{1,15}$` 형식이 아닌 경우 (공백/잡문자/빈값/과길이)
+**Error `422`** — `ticker`가 `^[A-Za-z0-9.\-]{1,15}$` 형식이 아닌 경우 (공백/잡문자/빈값/과길이) · `market`이 `US`\|`KR`이 아닌 경우 · KR 상장폐지 종목
 
 ---
 
@@ -986,11 +997,17 @@ Claude Code 루틴 수동 fire (ADR-0028 이벤트 구동 분석 파이프라인
 
 **Path Parameter:** `ticker` — 종목 코드
 
-**Request Body** — `POST /api/watchlist`와 동일한 스키마
+**Request Body** — `POST /api/watchlist`와 동일한 스키마. `competitors`만 저장하고 종목명은 바뀌지 않는다.
 
-**Response `200`** — 수정된 종목 객체
+**Response `200`**
+```json
+{ "ticker": "TSLA", "name": "Tesla Inc.", "competitors": [], "market": "US", "exchange": "" }
+```
+`name`은 저장된 이름이다.
 
 **Error `404`** — watchlist에 없는 ticker
+
+**Error `422`** — `POST /api/watchlist`와 같은 형식 검증
 
 ---
 

@@ -4,8 +4,8 @@ import { useAuth } from '../contexts/AuthContext'
 import StockSearchBox from './StockSearchBox'
 import useBodyScrollLock from '../hooks/useBodyScrollLock'
 
-const HOLDING_EMPTY = { ticker: '', name: '', quantity: '', avg_cost: '', target_price: '', stop_price: '', competitors: '', moat: '', growth_plan: '', market: 'US', exchange: '', security_type: 'EQUITY' }
-const WATCHLIST_EMPTY = { ticker: '', name: '', competitors: '', moat: '', growth_plan: '', market: 'US', exchange: '', security_type: 'EQUITY' }
+const HOLDING_EMPTY = { ticker: '', name: '', quantity: '', avg_cost: '', target_price: '', stop_price: '', competitors: '', market: 'US', exchange: '', security_type: 'EQUITY' }
+const WATCHLIST_EMPTY = { ticker: '', name: '', competitors: '', market: 'US', exchange: '', security_type: 'EQUITY' }
 
 const INPUT_STYLE = {
   width: '100%', padding: '6px 10px', background: 'var(--bg-elev)',
@@ -38,7 +38,7 @@ export default function StockModal({ stock, onSave, onClose, mode = 'holding', p
 
   const handleMarketChange = (e) => {
     const m = e.target.value
-    setForm(f => ({ ...f, market: m, exchange: m === 'KR' ? (f.exchange || 'KS') : '' }))
+    setForm(f => ({ ...f, name: '', market: m, exchange: m === 'KR' ? (f.exchange || 'KS') : '' }))
   }
 
   const handleSearchSelect = (item) => {
@@ -136,7 +136,7 @@ export default function StockModal({ stock, onSave, onClose, mode = 'holding', p
             <input
               type="text"
               value={form.ticker}
-              onChange={set('ticker')}
+              onChange={e => setForm(f => ({ ...f, ticker: e.target.value, name: '' }))}  // 고른 이름은 그 티커의 것
               required
               disabled={isEdit}
               placeholder={isKR ? '6자리 종목코드 (예: 005930)' : '티커 (예: NFLX)'}
@@ -148,7 +148,7 @@ export default function StockModal({ stock, onSave, onClose, mode = 'holding', p
           {/* 회사명 */}
           <div className="form-field">
             <label>회사명</label>
-            <input type="text" value={form.name} onChange={set('name')} required style={INPUT_STYLE} />
+            <input type="text" value={form.name} readOnly placeholder="저장하면 자동으로 채워집니다" style={INPUT_STYLE} />
           </div>
 
           {/* 보유 전용 필드 */}

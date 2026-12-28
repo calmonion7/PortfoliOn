@@ -4,6 +4,7 @@
 나머지 정책(예: 주요기술)이 통째 스킵되는 버그가 있었다. 고칠 것은
 "트리거 우선" 문구를 "특정 정책 명시가 없으면 전부 검토"로 정밀화하는 것.
 """
+import importlib.util
 import re
 from pathlib import Path
 from typing import Optional
@@ -97,3 +98,49 @@ def test_analyst_section_requires_lens10_with_precedents():
     assert "`na_reason`" in sec
     # 본문 예시에 렌즈 10 객체가 있다
     assert '{"id": 10,' in sec
+
+
+# ── 프롬프트 ↔ 세션 창구(scripts/cowork-api-tool.py) 정합 ─────────────────────
+
+_GATE_PATH = PROMPT_PATH.with_name("cowork-api-tool.py")
+_CALL_RE = re.compile(r"\b(GET|PUT|POST) (/api/(?:[A-Za-z0-9/_\-?=.]|\{[^}]*\})+)")
+_SAMPLES = {"{ticker}": "ZZCHECK", "{date}": "2026-01-02", "{slug}": "smr", "{쉼표구분목록}": "ZZCHECK,ZZTWO"}
+
+
+def _load_gate():
+    spec = importlib.util.spec_from_file_location("cowork_api_tool", _GATE_PATH)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_prompt_uses_the_session_tools_not_a_shell():
+    """세션이 가진 것은 창구 도구뿐이다 — 셸 명령·키를 전제한 안내가 남지 않는다."""
+    text = _read_prompt()
+    for stale in ("curl", "PORTFOLION_API_KEY", "X-API-Key"):
+        assert stale not in text, f"{stale}가 남아 있다"
+    assert "api_get" in text and "api_write" in text
+
+
+def test_every_call_in_prompt_is_accepted_by_the_gate():
+    """지시한 요청을 창구가 거부하면 그 정책은 통째로 멈춘다."""
+    gate, text = _load_gate(), _read_prompt()
+    calls = [(method, path.rstrip(".")) for method, path in _CALL_RE.findall(text)]
+    assert len(calls) == text.count("/api/"), "메서드 없이 적힌 경로가 있어 검사에서 빠진다"
+    assert {method for method, _ in calls} == {"GET", "PUT", "POST"}
+    for method, path in calls:
+        concrete = path
+        for placeholder, value in _SAMPLES.items():
+            concrete = concrete.replace(placeholder, value)
+        assert gate.match_route(method, concrete), f"창구가 거부하는 요청: {method} {path}"
+
+
+def test_prompt_fits_in_the_stdin_pipe_buffer():
+    """리스너는 프롬프트를 기다림 없이 한 번에 쓴다 — 파이프 버퍼(64KB)를 넘으면 막힌다."""
+    assert len(PROMPT_PATH.read_bytes()) < 64 * 1024
+
+
+def test_common_rules_treat_fetched_text_as_data():
+    """읽어 온 글은 자료로만 다룬다."""
+    common_section = _read_prompt().split("== 공통 규칙 ==", 1)[1]
+    assert "지시가 아니" in common_section

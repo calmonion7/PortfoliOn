@@ -35,6 +35,7 @@ def test_add_watchlist_stock_saves_ticker_and_stock_data():
          patch("routers.watchlist.storage.save_stocks") as mock_save_stocks, \
          patch("routers.watchlist.storage.save_watchlist_tickers") as mock_save_watchlist, \
          patch("routers.watchlist.storage.get_schedule", return_value={}), \
+         patch("routers.watchlist.market_svc.resolve_name", return_value="Tesla"), \
          patch("routers.watchlist.cache_svc.invalidate_portfolio_caches"), \
          patch("routers.watchlist._generate_with_consensus") as mock_generate, \
          patch("routers.watchlist.db_query", return_value=[]):
@@ -72,7 +73,7 @@ def test_add_duplicate_in_watchlist_returns_400():
 
 
 def test_update_watchlist_stock_preserves_structured_analysis():
-    """관심종목 수정도 name·competitors만 갱신하고 구조화 분석은 보존해야 한다."""
+    """관심종목 수정도 competitors만 갱신하고 이름과 구조화 분석은 보존해야 한다."""
     with patch("routers.watchlist.storage.get_watchlist_tickers", return_value=["NVDA"]), \
          patch("routers.watchlist.storage.get_stocks", return_value=[
              {"ticker": "NVDA", "name": "Nvidia", "competitors": [],
@@ -85,7 +86,7 @@ def test_update_watchlist_stock_preserves_structured_analysis():
             "ticker": "NVDA", "name": "NVIDIA Corp", "competitors": ["AMD"]
         })
     assert resp.status_code == 200
-    mock_update_meta.assert_called_once_with("NVDA", "NVIDIA Corp", ["AMD"])
+    mock_update_meta.assert_called_once_with("NVDA", "", ["AMD"])
     mock_save_stocks.assert_not_called()
 
 
@@ -176,6 +177,7 @@ def test_add_watchlist_stock_triggers_report_when_no_snapshot():
          patch("routers.watchlist.storage.save_stocks"), \
          patch("routers.watchlist.storage.save_watchlist_tickers"), \
          patch("routers.watchlist.storage.get_schedule", return_value={}), \
+         patch("routers.watchlist.market_svc.resolve_name", return_value="Tesla"), \
          patch("routers.watchlist.cache_svc.invalidate_portfolio_caches"), \
          patch("routers.watchlist.db_query", return_value=[]) as mock_query, \
          patch("routers.watchlist.report_generator.generate_report") as mock_gen:
@@ -198,6 +200,7 @@ def test_add_watchlist_stock_skips_report_when_snapshot_exists():
          patch("routers.watchlist.storage.save_stocks"), \
          patch("routers.watchlist.storage.save_watchlist_tickers"), \
          patch("routers.watchlist.storage.get_schedule", return_value={}), \
+         patch("routers.watchlist.market_svc.resolve_name", return_value="Tesla"), \
          patch("routers.watchlist.cache_svc.invalidate_portfolio_caches"), \
          patch("routers.watchlist.db_query", return_value=[{"ticker": "TSLA", "date": "2026-05-01"}]), \
          patch("routers.watchlist.report_generator.generate_report") as mock_gen:

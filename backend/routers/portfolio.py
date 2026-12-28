@@ -2,11 +2,11 @@ import logging
 from datetime import timedelta
 from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks, Body
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from typing import List, Optional, Dict, Annotated
+from typing import List, Optional, Dict, Annotated, Literal
 from services import storage, errors, report_generator, consensus_pipeline as _pipeline
 from services import cache as cache_svc, market as market_svc, kr_sector_service
 from services import dividends as dividends_svc
-from services.utils import find_ticker_index, ticker_exists_in, is_valid_ticker, sanitize
+from services.utils import find_ticker, find_ticker_index, ticker_exists_in, is_valid_ticker, clean_tickers, clean_exchange, sanitize
 from services.market import _norm_sector
 from services.db import query as db_query
 from services.rebalance import compute_rebalance
@@ -38,15 +38,13 @@ class Stock(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
 
     ticker: str
-    name: str
+    name: str = ""  # 받기만 하고 저장하지 않는다 — 이름은 시세 제공처의 공식 이름을 쓴다
     quantity: float
     avg_cost: float
     target_price: Optional[float] = None
     stop_price: Optional[float] = None
     competitors: List[str] = []
-    moat: str = ""
-    growth_plan: str = ""
-    market: str = "US"
+    market: Literal["US", "KR"] = "US"
     exchange: str = ""
     security_type: str = "EQUITY"
 
@@ -57,6 +55,16 @@ class Stock(BaseModel):
         if not is_valid_ticker(v):
             raise ValueError("ticker must be 1-15 chars of letters, digits, '.' or '-'")
         return v
+
+    @field_validator("competitors")
+    @classmethod
+    def _clean_competitors(cls, v: List[str]) -> List[str]:
+        return clean_tickers(v)
+
+    @field_validator("exchange")
+    @classmethod
+    def _clean_exchange(cls, v: str) -> str:
+        return clean_exchange(v)
 
 
 @router.get("")
@@ -220,12 +228,12 @@ def add_stock(stock: Stock, background_tasks: BackgroundTasks, user_id: str = De
         if quote.get("delisted"):
             raise HTTPException(status_code=422, detail="상장폐지 종목입니다. 등록할 수 없습니다.")
 
-    # 이름칸이 비거나 티커면 quote 실명으로 대체(종목번호로 박히는 것 방지)
-    name = market_svc.resolve_name(stock.ticker, stock.market, stock.exchange, stock.name, quote=quote)
-
     holdings = storage.get_holdings(user_id)
     if ticker_exists_in(holdings, stock.ticker):
         raise errors.already_exists(stock.ticker)
+
+    # 공용 이름이라 요청의 name은 쓰지 않고 시세 제공처 이름만 쓴다(없으면 저장된 이름, 그것도 없으면 티커)
+    name = market_svc.resolve_name(stock.ticker, stock.market, stock.exchange, "", quote=quote)
 
     stocks = storage.get_stocks(user_id)
     if not ticker_exists_in(stocks, stock.ticker):
@@ -233,8 +241,6 @@ def add_stock(stock: Stock, background_tasks: BackgroundTasks, user_id: str = De
             "ticker": stock.ticker.upper(),
             "name": name,
             "competitors": stock.competitors,
-            "moat": stock.moat,
-            "growth_plan": stock.growth_plan,
             "market": stock.market,
             "exchange": stock.exchange,
             "security_type": stock.security_type,
@@ -253,6 +259,11 @@ def add_stock(stock: Stock, background_tasks: BackgroundTasks, user_id: str = De
     storage.save_holdings(user_id, holdings)
     cache_svc.invalidate_portfolio_caches(user_id)
 
+    # 스냅샷은 모두가 함께 본다 — 요청이 아니라 저장된 공용 행(분석·경쟁사)으로 만든다
+    stored = find_ticker(storage.get_stocks(user_id), stock.ticker) or {"competitors": stock.competitors}
+    if name == stock.ticker:  # 이번 조회가 이름을 못 찾았다
+        name = stored.get("name") or name
+
     target_date = storage.expected_report_date(stock.market)
     existing = db_query(
         "SELECT 1 FROM snapshots WHERE ticker = %s AND date = %s LIMIT 1",
@@ -260,13 +271,11 @@ def add_stock(stock: Stock, background_tasks: BackgroundTasks, user_id: str = De
     )
     if not existing:
         stock_dict = {
+            **stored,
             "ticker": stock.ticker.upper(),
             "name": name,
             "market": stock.market,
             "exchange": stock.exchange,
-            "competitors": stock.competitors,
-            "moat": stock.moat,
-            "growth_plan": stock.growth_plan,
             "security_type": stock.security_type,
             "_target_date": target_date,
         }
@@ -276,7 +285,6 @@ def add_stock(stock: Stock, background_tasks: BackgroundTasks, user_id: str = De
             background_tasks.add_task(_generate_with_consensus, stock_dict)
 
     return {**new_holding, "name": name, "competitors": stock.competitors,
-            "moat": stock.moat, "growth_plan": stock.growth_plan,
             "report_queued": not bool(existing)}
 
 
@@ -300,11 +308,12 @@ def update_stock(ticker: str, stock: Stock, user_id: str = Depends(get_current_u
 
     stocks = storage.get_stocks(user_id)
     if ticker_exists_in(stocks, ticker):
-        # 편집 가능 필드(name, competitors)만 갱신 — 구조화 분석(moat/growth_plan 등)은 보존
-        storage.update_ticker_meta(ticker, stock.name, stock.competitors)
+        # competitors만 갱신 — 이름(빈 값이면 유지)과 구조화 분석(moat/growth_plan 등)은 보존
+        storage.update_ticker_meta(ticker, "", stock.competitors)
 
     cache_svc.invalidate_portfolio_caches(user_id)
-    return {**holdings[h_idx], "name": stock.name, "competitors": stock.competitors}
+    name = (find_ticker(stocks, ticker) or {}).get("name") or ticker.upper()
+    return {**holdings[h_idx], "name": name, "competitors": stock.competitors}
 
 
 @router.delete("/{ticker}")

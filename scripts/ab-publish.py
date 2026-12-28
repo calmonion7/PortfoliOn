@@ -16,22 +16,20 @@ opus 팔은 **세션을 띄우지 않는다.** 현행 레인이 매일 만드는
 muse 실행일과의 간격을 보고한다 — 간격을 감추면 그 사이의 주가·실적 변동이
 「무료 모델이 틀렸다」로 잡힌다.
 
-프로덕션 불간섭: 리스너(`cowork-fire-listener.py`)와 루틴 프롬프트 파일은 **읽기만** 한다.
-세션은 리스너를 거치지 않고 여기서 직접 띄운다(`_runner_argv`만 재사용).
+**세션 실행은 멈췄다.** 모델 비교는 2026-09에 끝났다. `fire`·`fire_h1`은 예외만 내고,
+수확·비교 함수와 이미 만든 결과(`out/`)는 그대로 쓴다.
 """
 import importlib.util
 import json
 import os
 import subprocess
-import time
 from datetime import date, datetime
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-PROMPT_FILE = REPO / "scripts" / "cowork-routine-prompt.md"
 ENV_FILE = REPO / "backend" / ".env.docker"
 PROD_BASE = "https://portfolion.taebro.com"
-SESSION_TIMEOUT = 2400  # 40분
+STOPPED = "실행 중단 — 이 실험 도구는 더 이상 세션을 띄우지 않는다"
 
 # 레인 → 루틴 프롬프트의 절 번호. 트리거가 이것을 못박지 않으면 세션이 3절을 전부 돈다.
 # 심층(애널리스트) 레인은 task#374에서 제거했다 — v1 발행 계약 폐지(task#370). v2용은 필요할 때 신설.
@@ -44,14 +42,6 @@ LANE_PATH = {"enrich": "/enrich", "tech": "/api/tech-reports/"}
 
 def _load_proxy():
     spec = importlib.util.spec_from_file_location("ab_proxy", REPO / "scripts" / "ab-proxy.py")
-    m = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(m)
-    return m
-
-
-def _load_listener():
-    """`_runner_argv`만 재사용한다 — 리스너 파일은 수정하지 않는다."""
-    spec = importlib.util.spec_from_file_location("lst", REPO / "scripts" / "cowork-fire-listener.py")
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m
@@ -182,54 +172,11 @@ def pick_capture(captures, lane, sample):
     return None
 
 
-# ── 세션 실행 ────────────────────────────────────────────────────────
+# ── 세션 실행 (중단) ──────────────────────────────────────────────────────
 
 def fire(lane, sample, arm, model, outdir, real_key, prompt_override=None):
-    """한 팔을 실행한다. 프록시를 띄우고 세션을 스폰해 캡처를 수확한다."""
-    import threading
-
-    proxy = _load_proxy()
-    listener = _load_listener()
-    outdir = Path(outdir)
-    outdir.mkdir(parents=True, exist_ok=True)
-    ctx = proxy.Context(PROD_BASE, real_key, outdir / "capture", outdir / "proxy.log")
-    srv, port = proxy.serve(ctx)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    try:
-        text = prompt_override if prompt_override is not None else PROMPT_FILE.read_text()
-        prompt = build_prompt(text, f"http://127.0.0.1:{port}", lane, sample)
-        log = os.fdopen(os.open(outdir / "run.log", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w")
-        t0 = time.time()
-        proc = subprocess.Popen(
-            listener._runner_argv(model), cwd=outdir, stdout=log, stderr=subprocess.STDOUT,
-            stdin=subprocess.PIPE, start_new_session=True, env=child_env(real_key),
-        )
-        proc.stdin.write(prompt.encode())
-        proc.stdin.close()
-        try:
-            rc = proc.wait(timeout=SESSION_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            rc = None
-        elapsed = time.time() - t0
-    finally:
-        srv.shutdown()
-
-    caps = []
-    for f in sorted((outdir / "capture").glob("*.json")) if (outdir / "capture").exists() else []:
-        caps.append(json.loads(f.read_text()))
-    picked = pick_capture(caps, lane, sample)
-    result = {"arm": arm, "lane": lane, "sample": sample, "model": model, "fired": True,
-              "rc": rc, "elapsed_sec": round(elapsed, 1), "captures": len(caps)}
-    if picked is None:
-        result["error"] = "캡처 없음 — 세션이 발행하지 않았거나 실패했다(둘을 구별하려면 run.log 확인)"
-        (outdir.parent / f"{arm}.error.json").write_text(
-            json.dumps(result, ensure_ascii=False, indent=2))
-    else:
-        result["body"] = picked["body"]
-        (outdir.parent / f"{arm}.json").write_text(
-            json.dumps(result, ensure_ascii=False, indent=2))
-    return result
+    """세션 실행은 멈췄다 — 아무것도 띄우지 않고 예외를 낸다."""
+    raise RuntimeError(STOPPED)
 
 
 # ── S3: opus 팔 수확기 (세션 0개) ────────────────────────────────────
@@ -295,71 +242,5 @@ def build_review_prompt(draft, review_text=None, proxy_url=None):
 
 
 def fire_h1(lane, sample, outdir, real_key, draft_path, model="opus"):
-    """H1 = muse 초안을 opus가 검수한다. **muse를 다시 쏘지 않는다**(초안 재사용).
-
-    초안이 없으면 검수할 것이 없으므로 발사하지 않는다 — 빈손 검수를 띄우면 그 세션은
-    사실상 새로 쓰게 되고, 이 팔은 「검수의 개선폭」이 아니라 「opus 신규 작성」을 재게 된다.
-    """
-    import threading
-
-    draft_path = Path(draft_path)
-    if not draft_path.exists():
-        return {"arm": "h1", "lane": lane, "sample": sample, "fired": False,
-                "error": "muse 초안 없음 — 검수할 대상이 없어 발사하지 않는다"}
-    draft = json.loads(draft_path.read_text()).get("body")
-    if not draft:
-        return {"arm": "h1", "lane": lane, "sample": sample, "fired": False,
-                "error": "muse 초안 본문이 비어 있다"}
-
-    proxy = _load_proxy()
-    listener = _load_listener()
-    outdir = Path(outdir); outdir.mkdir(parents=True, exist_ok=True)
-    ctx = proxy.Context(PROD_BASE, real_key, outdir / "capture", outdir / "proxy.log")
-    srv, port = proxy.serve(ctx)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    try:
-        prompt = build_review_prompt(draft, proxy_url=f"http://127.0.0.1:{port}")
-        log = os.fdopen(os.open(outdir / "run.log", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w")
-        t0 = time.time()
-        proc = subprocess.Popen(
-            listener._runner_argv(model), cwd=outdir, stdout=log, stderr=subprocess.STDOUT,
-            stdin=subprocess.PIPE, start_new_session=True, env=child_env(real_key),
-        )
-        proc.stdin.write(prompt.encode()); proc.stdin.close()
-        try:
-            rc = proc.wait(timeout=SESSION_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            proc.kill(); rc = None
-        elapsed = time.time() - t0
-    finally:
-        srv.shutdown()
-
-    result = {"arm": "h1", "lane": lane, "sample": sample, "model": model, "fired": True,
-              "rc": rc, "elapsed_sec": round(elapsed, 1)}
-    # 검수 세션은 발행하지 않고 파일로 출력한다 → 캡처가 아니라 작업 디렉터리에서 찾는다.
-    final = None
-    for name in ("final.json", "out.json", "result.json"):
-        f = outdir / name
-        if f.exists():
-            try:
-                final = json.loads(f.read_text()); break
-            except Exception:
-                pass
-    changes = None
-    cf = outdir / "changes.json"
-    if cf.exists():
-        try:
-            changes = json.loads(cf.read_text())
-        except Exception:
-            pass
-    if final is None:
-        result["error"] = "검수 최종 JSON 없음(final.json) — run.log 확인"
-        (outdir.parent / "h1.error.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))
-    else:
-        result["body"] = final
-        result["changes"] = changes or []
-        result["changes_count"] = len(changes or [])
-        (outdir.parent / "h1.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))
-        (outdir.parent / "h1.changes.json").write_text(
-            json.dumps(changes or [], ensure_ascii=False, indent=2))
-    return result
+    """H1 검수 세션도 `fire`와 같이 멈췄다."""
+    raise RuntimeError(STOPPED)
