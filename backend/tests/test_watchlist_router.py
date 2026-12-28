@@ -36,12 +36,15 @@ def test_add_watchlist_stock_saves_ticker_and_stock_data():
          patch("routers.watchlist.storage.save_watchlist_tickers") as mock_save_watchlist, \
          patch("routers.watchlist.storage.get_schedule", return_value={}), \
          patch("routers.watchlist.cache_svc.invalidate_portfolio_caches"), \
+         patch("routers.watchlist._generate_with_consensus") as mock_generate, \
          patch("routers.watchlist.db_query", return_value=[]):
         resp = client.post("/api/watchlist", json={
             "ticker": "TSLA", "name": "Tesla",
             "competitors": [], "moat": "", "growth_plan": ""
         })
     assert resp.status_code == 201
+    # 새 종목이면 리포트 만들기를 뒤에서 건다 — 진짜로 돌면 바깥 시세(야후)를 부른다
+    assert mock_generate.call_args[0][0]["ticker"] == "TSLA"
     saved_tickers = mock_save_watchlist.call_args[0][1]
     assert "TSLA" in saved_tickers
     saved_stocks = mock_save_stocks.call_args[0][1]
