@@ -546,9 +546,9 @@ N행이 아니라 record 1행이 되는 함정이 있어 형태를 테스트가 
 
 트리거는 이벤트 구동(ADR-0028): 일일 리포트 배치가 끝나면 `scheduler/jobs.py:_generate_all`이
 `job_runs` 컨텍스트 **밖**에서 `cowork_trigger.fire(cowork_trigger.daily_text(market))`를 쏘고,
-`scripts/cowork-fire-listener.py`(launchd, `127.0.0.1:8787`)가 받아 headless 세션을 실행한다 —
-`_runner_argv`(task#348)가 `model`로 실행기를 가른다: `/` 포함이면 OpenCode(`opencode run -m … --auto`),
-아니면 기존 `claude -p`. 백엔드 컨테이너는 `host.docker.internal:8787`로 도달한다.
+`scripts/cowork-fire-listener.py`(launchd, `127.0.0.1:8787`)가 받아 headless `claude -p` 세션을 실행한다.
+`/`가 든 `model`은 받지 않는다. 세션의 도구는 웹 2개와 앱 창구 2개(`scripts/cowork-api-tool.py`, stdio MCP)뿐이다
+(ADR `261228-194014`). 백엔드 컨테이너는 `host.docker.internal:8787`로 도달한다.
 
 > ⚠️ `claude -p`는 **완료 시 1회 출력**하므로 진행 중 `run.log`는 원리적으로 비어 있다.
 > 0바이트 로그를 실패로 읽고 재fire하면 같은 slug에 중복 발행을 쏜다. 판정은 3분할하라 —
@@ -599,11 +599,10 @@ tz 혼용 비교 불가는 미갱신으로). 결과를 ⓐ 02:00 행에 UPDATE �
 > 02:00~08:00 사이엔 그 「접수됨」 초록이 보이고, 08:00 사후 대조(위)가 그 행을 실제 갱신 여부로
 > 고쳐 쓴다. 원인 추적은 여전히 `~/runtime/portfolion/routine-runs/`의 run 디렉터리다.
 
-리스너는 루틴 API 키를 **프롬프트에 싣지 않는다**(task#349) — 프롬프트의 옛 자리표시자를
-`$PORTFOLION_API_KEY` 변수 참조로 치환하고 값은 자식 프로세스 env(`{**os.environ, ...}` — 부모 env
-위에 얹어야 PATH가 산다)로만 준다. OpenCode `run`이 실행한 bash 명령을 stdout에 에코해 `run.log`에
-남기므로 프롬프트에 값이 있으면 평문 로그로 샌다. `run.log`는 `os.open(..., 0o600)`으로 **생성 시점에**
-권한을 건다.
+앱 키는 창구만 env 파일에서 직접 읽는다 — 프롬프트·argv·자식 환경·런별 `mcp.json`(0600)에는 싣지 않는다.
+자식 환경은 `_ENV_KEEP`에 있는 이름과 래퍼용 값만 넘긴다. 창구는 허용 목록(`ROUTES`)의 요청만 앱에 보내고,
+`--tickers`를 받은 회차는 그 종목의 저장·재생성만 통과시키며, 읽기 응답은 루틴에 필요한 자료만 남긴다.
+`run.log`는 `os.open(..., 0o600)`으로 **생성 시점에** 권한을 건다.
 
 리스너 로그는 `_log()` 한 지점으로 통일됐다 — KST 타임스탬프가 필수인 이유는, 시각 없이는
 `POST /fire → 401` 이 어느 fire였는지 상관지을 수 없었기 때문(task#346). 바디 없는 401/404
@@ -634,11 +633,11 @@ base를 복원**하는 것 — 루틴 프롬프트 §1 2단계가 읽는 리포�
 스냅샷은 직전 모델 판으로 남는 어긋난 상태를 만들었다(409는 "실패"가 아니라 "아직 못 받는다"
 이므로 10초 간격 유계 재시도 12회로 수정).
 
-**발행 레인 A/B 하네스(task#350)** — `scripts/ab-*.py` 6종(`ab-publish`·`ab-proxy`·`ab-run-all`·
-`ab-finalize`·`ab-compare`·`ab-summary`)이 발행 루틴을 여러 모델 팔로 돌려 비교표를 만든다. enrich A/B와
+**발행 레인 A/B 하네스(task#350, 실행은 멈춤 — `ab-publish.py`의 `fire`·`fire_h1`은 예외만 낸다)** — `scripts/ab-*.py` 6종(`ab-publish`·`ab-proxy`·`ab-run-all`·
+`ab-finalize`·`ab-compare`·`ab-summary`)은 발행 루틴을 여러 모델 팔로 돌려 비교표를 만들던 도구다. enrich A/B와
 달리 **prod에 아무것도 쓰지 않는 것을 구조로 보장**한다 — 서로 독립인 2겹: ⓐ `ab-publish`가 루틴
-프롬프트의 prod BASE URL을 로컬 `ab-proxy`로 치환(정확히 1건이 아니면 발사 거부) ⓑ 자식 세션 env의
-`PORTFOLION_API_KEY`는 더미이고 진짜 키는 프록시만 쥔다. 프록시는 GET/HEAD만 업스트림으로 넘기고 그
+프롬프트의 prod BASE URL을 로컬 `ab-proxy`로 치환(정확히 1건이 아니면 발사 거부) ⓑ 자식 세션에는
+더미 키만 주고 진짜 키는 프록시만 쥔다. 프록시는 GET/HEAD만 업스트림으로 넘기고 그
 밖의 메서드는 본문을 캡처한 뒤 업스트림 미호출로 성공 응답한다(차단 카운트가 산출물에 남는다). 두 겹은
 `backend/tests/test_ab_publish.py`·`test_ab_proxy.py`가 **따로** 검증한다. 심층 리포트(analyst) 레인은
 task#374에서 제거됐다(v1 계약 삭제 뒤 대상이 사라졌다).
