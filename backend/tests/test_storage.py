@@ -343,6 +343,64 @@ def test_get_full_portfolio_parses_competitor_edge_and_market_outlook_json_text(
     assert result["stocks"][0]["market_outlook"] == market_outlook
 
 
+# ── 개인 종목명(user_stocks.custom_name) ─────────────────────────────────────
+
+def _name_row(**extra):
+    return {"ticker": "ZZCHECK", "type": "holding", "quantity": 1, "avg_cost": 1.0,
+            "name": "공용 이름", "market": "US", "exchange": "", **extra}
+
+
+def test_user_reads_return_custom_name_when_set():
+    from services import storage
+    with patch("services.storage.portfolio.query", return_value=[_name_row(custom_name="내 이름")]) as mock_query:
+        portfolio = storage.get_full_portfolio("user-123")
+        holdings = storage.get_holdings("user-123")
+        stocks = storage.get_stocks("user-123")
+    assert portfolio["stocks"][0]["name"] == "내 이름"
+    assert portfolio["stocks"][0]["custom_name"] == "내 이름"
+    assert holdings[0]["name"] == "내 이름"
+    assert stocks[0]["name"] == "내 이름"
+    assert mock_query.call_count == 3
+    assert all("us.custom_name" in c.args[0] for c in mock_query.call_args_list)
+
+
+def test_get_all_stocks_returns_shared_name_even_when_custom_name_set():
+    """get_all_stocks는 모두가 보는 리포트를 만드는 데 쓰이므로 보유·관심 모두 공용 이름이다."""
+    from services import storage
+    rows = [_name_row(custom_name="내 이름"),
+            _name_row(ticker="ZZWATCH", type="watchlist", custom_name="내 관심 이름")]
+    with patch("services.storage.portfolio.query", return_value=rows):
+        result = storage.get_all_stocks("user-123")
+    assert [(s["ticker"], s["name"]) for s in result] == [("ZZCHECK", "공용 이름"), ("ZZWATCH", "공용 이름")]
+
+
+def test_reads_return_shared_name_when_no_custom_name():
+    from services import storage
+    for row in (_name_row(), _name_row(custom_name=None)):
+        with patch("services.storage.portfolio.query", return_value=[row]):
+            assert storage.get_full_portfolio("user-123")["stocks"][0]["name"] == "공용 이름"
+            assert storage.get_full_portfolio("user-123")["stocks"][0]["custom_name"] is None
+            assert storage.get_holdings("user-123")[0]["name"] == "공용 이름"
+            assert storage.get_stocks("user-123")[0]["name"] == "공용 이름"
+            assert storage.get_all_stocks("user-123")[0]["name"] == "공용 이름"
+
+
+def test_migrate_and_schema_both_declare_custom_name(monkeypatch):
+    """신규 컬럼은 app_schema.sql(신규 설치)과 main._migrate(기존 DB) 양쪽에 있어야 한다."""
+    import pathlib
+    import main
+    import services.db as db
+
+    ddl = []
+    monkeypatch.setattr(db, "execute", lambda sql, *a, **k: ddl.append(sql))
+    main._migrate()
+    assert "ALTER TABLE user_stocks ADD COLUMN IF NOT EXISTS custom_name text" in ddl
+
+    schema = pathlib.Path(main.__file__).parent.joinpath("app_schema.sql").read_text()
+    block = schema.split("CREATE TABLE user_stocks (")[1].split("\n);")[0]
+    assert any(line.split() == ["custom_name", "text,"] for line in block.splitlines())
+
+
 def test_set_pinned_returns_true_when_row_updated():
     from services import storage
     with patch("services.storage.portfolio.execute", return_value=1) as mock_execute:

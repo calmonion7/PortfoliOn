@@ -38,7 +38,7 @@ def _parse_json_field(val):
 def get_stocks(user_id: str) -> list[dict]:
     rows = query(
         """
-        SELECT t.ticker, t.name, t.market, t.exchange,
+        SELECT t.ticker, us.custom_name, t.name, t.market, t.exchange,
                t.competitors, t.moat, t.growth_plan, t.risks, t.recent_disclosures, t.insights, t.key_resource, t.competitor_edge, t.market_outlook
         FROM user_stocks us
         JOIN tickers t ON t.ticker = us.ticker
@@ -52,7 +52,8 @@ def get_stocks(user_id: str) -> list[dict]:
             return _parse_json_field(v)
         return v or ([] if k in list_fields else "")
     return [
-        {k: _fmt(k, r.get(k)) for k in (*_ANALYST_KEYS, "ticker", "market", "exchange")}
+        {**{k: _fmt(k, r.get(k)) for k in (*_ANALYST_KEYS, "ticker", "market", "exchange")},
+         "name": r.get("custom_name") or r.get("name") or ""}
         for r in rows
     ]
 
@@ -98,16 +99,17 @@ def save_stocks(user_id: str, stocks: list[dict]) -> None:
 
 
 def get_holdings(user_id: str) -> list[dict]:
-    return query(
+    rows = query(
         """
         SELECT us.ticker, us.quantity, us.avg_cost, us.target_price, us.stop_price, us.target_weight,
-               t.name, t.market, t.exchange
+               us.custom_name, t.name, t.market, t.exchange
         FROM user_stocks us
         JOIN tickers t ON t.ticker = us.ticker
         WHERE us.user_id = %s AND us.type = 'holding'
         """,
         (user_id,),
     )
+    return [{**r, "name": r.get("custom_name") or r.get("name")} for r in rows]
 
 
 def save_holdings(user_id: str, holdings: list[dict]) -> None:
@@ -209,11 +211,12 @@ def save_watchlist_tickers(user_id: str, tickers: list[str]) -> None:
                 )
 
 
-def get_full_portfolio(user_id: str) -> dict:
+def get_full_portfolio(user_id: str, shared_names: bool = False) -> dict:
+    """name은 개인 이름(custom_name)이 있으면 그것, 없으면 공용 이름. shared_names=True면 늘 공용 이름."""
     rows = query(
         """
         SELECT us.ticker, us.type, us.quantity, us.avg_cost, us.target_price, us.stop_price, us.target_weight, us.pinned,
-               t.name, t.market, t.exchange, t.is_etf,
+               us.custom_name, t.name, t.market, t.exchange, t.is_etf,
                t.competitors, t.moat, t.growth_plan, t.risks, t.recent_disclosures, t.insights, t.key_resource, t.competitor_edge, t.market_outlook
         FROM user_stocks us
         LEFT JOIN tickers t ON t.ticker = us.ticker
@@ -225,7 +228,8 @@ def get_full_portfolio(user_id: str) -> dict:
     for r in rows:
         entry = {
             "ticker": r["ticker"],
-            "name": r.get("name") or r["ticker"],
+            "name": (None if shared_names else r.get("custom_name")) or r.get("name") or r["ticker"],
+            "custom_name": r.get("custom_name"),
             "market": r.get("market") or "US",
             "exchange": r.get("exchange") or "",
             "competitors": r.get("competitors") or [],
@@ -251,7 +255,8 @@ def get_full_portfolio(user_id: str) -> dict:
 
 
 def get_all_stocks(user_id: str) -> list[dict]:
-    portfolio = get_full_portfolio(user_id)
+    """모두가 함께 보는 리포트를 만드는 데 쓰인다 — name은 반드시 공용 이름(tickers.name)."""
+    portfolio = get_full_portfolio(user_id, shared_names=True)
     return portfolio.get("stocks", []) + portfolio.get("watchlist", [])
 
 
