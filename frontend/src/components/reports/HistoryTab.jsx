@@ -116,7 +116,7 @@ export default function HistoryTab({ ticker, market }) {
         )}
       </div>
 
-      <PriceMovesSection ticker={ticker} />
+      <PriceMovesSection ticker={ticker} market={market} />
 
       {/* 날짜 비교 섹션 */}
       <div>
