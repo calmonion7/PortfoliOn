@@ -1,9 +1,10 @@
 from __future__ import annotations
 import logging
+import math
 import yfinance as yf
 import pandas as pd
 
-from services.market.format import _yf_sym, _yf_val, _safe_pct, _safe_ratio
+from services.market.format import _n, _yf_sym, _yf_val, _safe_pct, _safe_ratio
 
 logger = logging.getLogger(__name__)
 
@@ -157,6 +158,36 @@ def get_annual_financials_us(ticker: str, exchange: str = "") -> list[dict]:
         return results
     except Exception as e:
         logger.warning(f"[Financials] {ticker} get_annual_financials_us 실패: {e}")
+        return []
+
+
+def get_earnings_history_us(ticker: str, exchange: str = "") -> list[dict]:
+    """발표를 마친 지난 분기의 EPS 예상·실제(yfinance earnings_history, 최근 4개 분기).
+
+    예상과 실제가 같은 소스·같은 산정 기준이라 서로 견줄 수 있다 — get_financials의 eps
+    (순이익÷희석주식수)와 섞지 말 것. 실제 값이 없는 분기는 제외, 실패·빈 응답은 []."""
+    def _fin(v):
+        f = _n(v)
+        return f if f is not None and math.isfinite(f) else None
+
+    try:
+        df = yf.Ticker(_yf_sym(ticker, "US", exchange)).earnings_history
+        if df is None or df.empty:
+            logger.warning(f"[Earnings] {ticker} 실적 예상·실제 이력 없음")
+            return []
+        results = []
+        for quarter, row in df.iterrows():
+            actual = _fin(row.get("epsActual"))
+            if actual is None or pd.isna(quarter):
+                continue
+            results.append({
+                "period": quarter.strftime("%Y-%m"),
+                "eps_estimate": _fin(row.get("epsEstimate")),
+                "eps_actual": actual,
+            })
+        return results
+    except Exception as e:
+        logger.warning(f"[Earnings] {ticker} 실적 예상·실제 이력 조회 실패: {e}")
         return []
 
 
