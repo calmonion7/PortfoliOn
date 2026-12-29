@@ -152,7 +152,7 @@ def register_confirm(req: RegisterConfirmRequest, request: Request):
     email = auth_service.read_signup_token(req.token)
     if email and auth_service.password_too_long(req.password):
         raise HTTPException(400, "비밀번호가 너무 길어요. 영문·숫자는 72자, 한글은 24자까지 쓸 수 있어요.")
-    user =auth_service.confirm_signup(email, req.password) if email else None
+    user = auth_service.confirm_signup(email, req.password) if email else None
     if not user:
         raise HTTPException(400, "링크가 만료됐거나 이미 사용됐어요. 로그인 화면에서 다시 들어와 주세요.")
     auth_service.apply_default_permissions(str(user["id"]))
