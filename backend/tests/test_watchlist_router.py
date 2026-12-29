@@ -72,6 +72,7 @@ def test_add_duplicate_in_holdings_returns_400():
             "competitors": [], "moat": "", "growth_plan": ""
         })
     assert resp.status_code == 400
+    assert resp.json()["detail"] == "이미 담은 종목입니다. (NFLX)"
 
 
 def test_add_duplicate_in_watchlist_returns_400():
@@ -83,6 +84,7 @@ def test_add_duplicate_in_watchlist_returns_400():
             "competitors": [], "moat": "", "growth_plan": ""
         })
     assert resp.status_code == 400
+    assert resp.json()["detail"] == "이미 담은 종목입니다. (NVDA)"
 
 
 def test_update_watchlist_stock_preserves_structured_analysis():
@@ -253,6 +255,7 @@ def test_promote_already_in_holdings_returns_400():
         resp = client.post("/api/watchlist/NVDA/promote",
                            json={"quantity": 5, "avg_cost": 200.0})
     assert resp.status_code == 400
+    assert resp.json()["detail"] == "이미 보유한 종목입니다. (NVDA)"
 
 
 def test_promote_invalidates_dashboard_cache():
