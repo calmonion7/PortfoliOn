@@ -112,6 +112,7 @@ def test_gate_not_applied_for_us(tmp_path):
         "services.report_generator.mkt.get_analyst_data": MagicMock(return_value={
             "target_mean": None, "target_high": None, "target_low": None, "buy": 0, "hold": 0, "sell": 0,
         }),
+        "services.report_generator.mkt.get_earnings_history_us": MagicMock(return_value=[]),
         "services.report_generator.indicators.get_timeframe_rsi": MagicMock(return_value={
             "daily": {}, "weekly": {}, "monthly": {},
         }),

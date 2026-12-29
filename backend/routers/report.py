@@ -503,6 +503,14 @@ def get_us_insider_route(ticker: str, user_id: str = Depends(get_current_user_or
     }
 
 
+# /report/{ticker}/earnings-comparison 도 catch-all /report/{ticker}/{date_str} 보다 먼저
+# 등록해야 한다(동일 라우트 순서 함정). 저장된 스냅샷만 읽음(요청경로 라이브 호출 0).
+@router.get("/report/{ticker}/earnings-comparison")
+def get_earnings_comparison_route(ticker: str, _: str = Depends(get_current_user)):
+    from services.earnings_comparison import get_earnings_comparison
+    return get_earnings_comparison(ticker)
+
+
 @router.get("/report/{ticker}/{date_str}")
 def get_report(ticker: str, date_str: str, user_id: str = Depends(get_current_user_or_api_key)):
     # 경로 조각을 검증 없이 넘기면 `snapshots.date`(date 컬럼) 캐스트에서 InvalidDatetimeFormat이

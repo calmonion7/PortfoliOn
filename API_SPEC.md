@@ -195,6 +195,8 @@ refresh_token을 반드시 이 값으로 덮어써야 한다. 옛 값을 계속 
 
 Google OAuth 로그인 시작. Google 로그인 페이지로 리다이렉트하며, 같은 `state` 값을 쿠키 `oauth_state`에도 심는다(`HttpOnly`, `SameSite=Lax`, `Path=/api/auth/oauth`, `Max-Age=600`, `FRONTEND_URL`이 `https://`면 `Secure`). 콜백과 토큰 교환은 이 쿠키를 가진 같은 브라우저에서 해야 한다.
 
+**설정이 없을 때** — `GOOGLE_CLIENT_ID`와 `GOOGLE_CLIENT_SECRET` 가운데 하나라도 없거나 빈 문자열이면 Google로 보내지 않고 `{FRONTEND_URL}/?error=oauth_unavailable`로 돌려보낸다. 이때 `state`를 만들지 않고 쿠키 `oauth_state`도 심지 않는다.
+
 ---
 
 ### `GET /api/auth/oauth/google/callback`
@@ -210,6 +212,8 @@ Google OAuth 콜백. 처리 후 `?oauth=<code>` 쿼리 파라미터와 함께 �
 ### `GET /api/auth/oauth/github`
 
 GitHub OAuth 로그인 시작. GitHub 로그인 페이지로 리다이렉트하며, 같은 `state` 값을 쿠키 `oauth_state`에도 심는다(`HttpOnly`, `SameSite=Lax`, `Path=/api/auth/oauth`, `Max-Age=600`, `FRONTEND_URL`이 `https://`면 `Secure`). 콜백과 토큰 교환은 이 쿠키를 가진 같은 브라우저에서 해야 한다.
+
+**설정이 없을 때** — `GITHUB_CLIENT_ID`와 `GITHUB_CLIENT_SECRET` 가운데 하나라도 없거나 빈 문자열이면 GitHub로 보내지 않고 `{FRONTEND_URL}/?error=oauth_unavailable`로 돌려보낸다. 이때 `state`를 만들지 않고 쿠키 `oauth_state`도 심지 않는다.
 
 ---
 
@@ -2014,6 +2018,9 @@ API 키 레인은 `_API_KEY_USER_ID` 하나를 공유하므로 그 레인 안에
     "recommendation": "매수",
     "one_liner": "AI 수혜 + 서비스 성장 지속",
     "ev_ebitda": 21.4,
+    "earnings_history": [
+      { "period": "2024-09", "eps_estimate": 1.6, "eps_actual": 1.64 }
+    ],
     "competitors_data": [
       { "ticker": "AAPL", "name": "Apple Inc.", "price": 227.5, "market_cap": 3450000000000, "ytd_return": 18.2, "is_self": true, "per": 32.1, "pbr": 48.5, "psr": 8.1, "ev_ebitda": 21.4 },
       { "ticker": "MSFT", "name": "Microsoft Corporation", "price": 430.2, "market_cap": 3200000000000, "ytd_return": 15.6, "is_self": false, "per": 34.8, "pbr": 11.2, "psr": 12.3, "ev_ebitda": 24.9 }
@@ -2029,6 +2036,7 @@ API 키 레인은 `_API_KEY_USER_ID` 하나를 공유하므로 그 레인 안에
 | `summary.name` | string | 호출한 사용자의 개인 이름이 있으면 그것, 없으면 공용 이름. `X-API-Key` 호출은 공용 이름 |
 | `summary.shared_name` | string | 늘 공용 이름. 모두가 같은 이름을 보는 화면(랭킹의 리포트 창)이 쓴다 |
 | `summary.ev_ebitda` | number \| null | 해당 종목의 EV/EBITDA 배수. KR·US 모두 yfinance `enterpriseToEbitda` 소스(KR은 task#169부터 채워짐 — 이전엔 항상 `null` 고정, ADR-0024) |
+| `summary.earnings_history` | object[] | 발표를 마친 지난 분기의 EPS 예상·실제(yfinance, 최근 4개 분기) — `{period: "YYYY-MM", eps_estimate: number\|null, eps_actual: number}`. 순서는 보장하지 않는다. KR 종목은 `[]`, 조회 실패·자료 없음도 `[]`. 옛 스냅샷과 과거 백필 스냅샷에는 키가 없다 |
 | `summary.competitors_data` | object[] | 경쟁사 비교 데이터. 자기 종목(`is_self: true`)을 포함해 시가총액 내림차순 정렬 |
 | `summary.competitors_data[].psr` | number \| null | 주가매출비율(additive, task#169). KR=Naver TTM 계산(메인 종목과 동일 로직), US=yfinance `priceToSalesTrailing12Months` |
 | `summary.competitors_data[].ev_ebitda` | number \| null | EV/EBITDA 배수(additive, task#169). KR·US 모두 yfinance `enterpriseToEbitda` (KR은 `.KS`→`.KQ` 순 폴백 조회, 실패 시 `null`) |
@@ -2308,6 +2316,39 @@ Cowork가 추출한 수주잔고 수치를 저장. `source`가 `'pending'`/`'llm
   "fetched_at": "2026-06-29T06:00:00"
 }
 ```
+
+---
+
+### `GET /api/report/{ticker}/earnings-comparison`
+
+발표를 마친 최근 4개 분기의 시장 예상과 실제 실적 비교(최신 분기 먼저). 쌓아 둔 `snapshots`만 읽고 요청경로 라이브 호출은 0.
+
+**Auth:** Bearer token 필요
+
+**Response `200`**
+```json
+{
+  "quarters": [
+    {
+      "period": "2026-09",
+      "metrics": [
+        { "key": "revenue", "estimate": 79000000000000, "actual": 80000000000000, "diff": 1000000000000, "diff_pct": 1.27 },
+        { "key": "operating_income", "estimate": null, "actual": 11000000000000, "diff": null, "diff_pct": null }
+      ]
+    }
+  ]
+}
+```
+
+| 필드 (`quarters[].metrics[]`) | 타입 | 설명 |
+|------|------|------|
+| `key` | string | KR: `revenue`·`operating_income`(원) / US: `eps`(주당순이익) |
+| `estimate` | number\|null | 시장 예상. KR은 지난 스냅샷에 남은 예상 행(`is_consensus: true`)의 마지막 값, US는 `earnings_history`의 `eps_estimate` |
+| `actual` | number\|null | 실제 값. US는 예상과 같은 소스의 `eps_actual`이라 `financials[].eps`와 다를 수 있다 |
+| `diff` | number\|null | `actual - estimate`. 한쪽이 없으면 null |
+| `diff_pct` | number\|null | 예상 대비 차이(%). `estimate`가 0 이하이거나 한쪽이 없으면 null |
+
+> 실제 값이 하나도 없는 분기(미발표)는 빠진다. 스냅샷이 없거나 견줄 분기가 없으면 `quarters: []`.
 
 ---
 
