@@ -39,6 +39,14 @@ DIGEST_DIR.mkdir(exist_ok=True)
 ANOMALY_THRESHOLD = 5.0
 DISCLOSURE_WINDOW_DAYS = 7  # 다이제스트에 포함할 최근 공시 윈도우
 NEWS_PER_TICKER = 2  # 다이제스트에 종목당 실을 최신 뉴스 건수
+TELEGRAM_EVENT_LABEL = {
+    "earnings": "실적",
+    "dividend": "배당",
+    "agm": "주총",
+    "econ": "경제지표",
+    "holiday_us": "휴장",
+    "holiday_kr": "휴장",
+}
 
 
 def generate(user_id: str, today: date = None) -> dict:
@@ -289,7 +297,7 @@ def send_telegram(digest: dict) -> None:
     if digest["events_7d"]:
         lines.append("\n📅 향후 7일 이벤트")
         for ev in digest["events_7d"][:5]:
-            label = "실적" if ev["event_type"] == "earnings" else "배당"
+            label = TELEGRAM_EVENT_LABEL.get(ev["event_type"], "일정")
             lines.append(f"  D-{ev['days_until']}  {ev['ticker']}  {label}")
 
     disclosures = digest.get("disclosures") or []

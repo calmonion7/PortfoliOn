@@ -11,6 +11,10 @@ const ROWS = [
   { label: "긴 영어 이름", ticker: "ZZENG", name: "Imaginary Semiconductor Manufacturing Internationalization Holdings", type: "earnings", long: true },
   { label: "'-' 가 든 코드와 긴 이름", ticker: "ZZCHK-B", name: "가짜 글로벌 에너지 인프라 투자 지주회사 클래스 비", type: "dividend", long: true },
   { label: "이름이 코드와 같은 종목", ticker: "ZZSAME", name: "ZZSAME", type: "earnings" },
+  { label: "주주총회", ticker: "ZZAGM", name: "ZZAGM", type: "agm" },
+  { label: "경제지표", ticker: "FOMC", name: "FOMC", type: "econ" },
+  { label: "미국 휴장", ticker: "NYSE", name: "NYSE", type: "holiday_us" },
+  { label: "국내 휴장", ticker: "KRX", name: "KRX", type: "holiday_kr" },
 ];
 
 const DIGEST = {
@@ -76,7 +80,7 @@ await drive("digest-events", "http://127.0.0.1:4370", async (t) => {
   };
 
   const { rows, cardRight, pageWidth } = await look(360);
-  ok("이벤트 줄이 6개다", rows.length === ROWS.length, `${rows.length}개`);
+  ok("이벤트 줄이 10개다", rows.length === ROWS.length, `${rows.length}개`);
   ROWS.forEach((r, i) => {
     const count = named(r) ? 4 : 3;
     if (rows[i]?.length !== count) return ok(`${r.label}: 칸이 ${count}개다`, false, `${rows[i]?.length ?? 0}칸`);
