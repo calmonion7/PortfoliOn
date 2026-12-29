@@ -49,11 +49,8 @@ node .claude/skills/verify-portfolion/scripts/<script>.mjs --out "$EVIDENCE_DIR/
 
 | 기능 | 스크립트 |
 |---|---|
-<<<<<<< HEAD
 | [digest-events](./features/digest-events.md) | `digest-events.mjs` |
-=======
 | [earnings-comparison](./features/earnings-comparison.md) | `earnings-comparison.mjs` |
->>>>>>> refs/pipeline/main
 | [history-moves](./features/history-moves.md) | `history-moves.mjs` |
 | [holdings-flow](./features/holdings-flow.md) | `holdings-flow.mjs` |
 | [login-and-move](./features/login-and-move.md) | `dev-check.mjs` |
