@@ -126,6 +126,18 @@ def test_linking_locks_the_row_before_judging_it(fake_db):
     assert all(s.endswith("FOR UPDATE") for s in reads)
 
 
+def test_email_lookup_ignores_letter_case_and_prefers_exact_then_oldest(fake_db):
+    """영문 대소문자만 가리지 않고 한 행을 고른다(고르는 동작은 PostgreSQL의 계약)."""
+    pool = fake_db(by_email=_user())
+    auth_service.upsert_oauth_user("A@b.com", "google", "g-1", email_verified=True)
+    sql, params = [e for e in pool.cur.executed if e[0].startswith("SELECT")][1]
+    assert sql == (
+        'SELECT * FROM users WHERE lower(email COLLATE "C") = lower(%s COLLATE "C") '
+        "ORDER BY (email = %s) DESC, created_at LIMIT 1 FOR UPDATE"
+    )
+    assert params == ("A@b.com", "A@b.com")
+
+
 def test_linking_failure_leaves_nothing_committed(fake_db):
     pool = fake_db(by_email=_user(password_hash="h"), fail_on="DELETE FROM refresh_tokens")
     with pytest.raises(RuntimeError):
@@ -174,6 +186,7 @@ def test_new_social_account_is_created_as_verified(fake_db):
     assert auth_service.upsert_oauth_user("a@b.com", "google", "g-1", email_verified=True) == {"id": "new"}
     [(sql, params)] = pool.writes()
     assert sql.startswith("INSERT INTO users") and "email_verified_at" in sql and "NOW()" in sql
+    assert 'VALUES (lower(%s COLLATE "C"), ' in sql  # 새 계정의 이메일은 소문자로 저장한다
     assert params == ("a@b.com", "google", "g-1")
 
 
