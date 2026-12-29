@@ -11,6 +11,7 @@ from services import consensus as consensus_svc
 from services import consensus_pipeline as _pipeline
 from services import cache as cache_svc
 from services import job_runs
+from services import price_moves as price_moves_svc
 from services.utils import sanitize as _sanitize
 from services.progress import ProgressTracker, ProgressRegistry
 from services.parallel import parallel_map
@@ -358,6 +359,19 @@ def get_history(ticker: str, _: str = Depends(get_current_user)):
             "has_snapshot": True,
         })
     return result
+
+
+# /report/{ticker}/moves 도 catch-all /report/{ticker}/{date_str} 보다 먼저 등록해야 한다.
+@router.get("/report/{ticker}/moves")
+def get_moves(ticker: str, _: str = Depends(get_current_user)):
+    try:
+        result = price_moves_svc.get_price_moves(ticker)
+    except price_moves_svc.DailyBarsUnavailable as e:
+        logger.warning("price moves unavailable: %s", e)
+        raise HTTPException(status_code=502, detail="Daily price data unavailable")
+    if result is None:
+        raise HTTPException(status_code=404, detail="Ticker not found")
+    return _sanitize(result)
 
 
 @router.get("/report/backlog/pending")

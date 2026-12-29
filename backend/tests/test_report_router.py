@@ -687,3 +687,35 @@ def test_backfill_consensus_blocked_when_caller_lookup_fails():
          patch("routers.report.query", return_value=[]):
         resp = client.post("/api/consensus/AAPL/backfill")
     assert resp.status_code == 403
+
+
+# ── GET /report/{ticker}/moves — 움직인 날 ──────────────────────────────────
+
+def test_moves_returns_200_and_is_not_shadowed_by_date_str():
+    result = {"threshold_pct": 5.0, "moves": [{"date": "2026-05-05", "change_pct": 6.2, "news": [], "disclosures": []}]}
+    with patch("routers.report.price_moves_svc.get_price_moves", return_value=result) as get_moves:
+        resp = client.get("/api/report/LLY/moves")
+    assert resp.status_code == 200
+    assert resp.json() == result
+    get_moves.assert_called_once_with("LLY")
+
+
+def test_moves_sanitizes_non_finite_values():
+    result = {"threshold_pct": 5.0, "moves": [{"date": "2026-05-05", "change_pct": float("nan"), "news": [], "disclosures": []}]}
+    with patch("routers.report.price_moves_svc.get_price_moves", return_value=result):
+        resp = client.get("/api/report/LLY/moves")
+    assert resp.status_code == 200
+    assert resp.json()["moves"][0]["change_pct"] is None
+
+
+def test_moves_unknown_ticker_is_404():
+    with patch("routers.report.price_moves_svc.get_price_moves", return_value=None):
+        resp = client.get("/api/report/NOPE/moves")
+    assert resp.status_code == 404
+
+
+def test_moves_daily_bars_unavailable_is_502():
+    from services.price_moves import DailyBarsUnavailable
+    with patch("routers.report.price_moves_svc.get_price_moves", side_effect=DailyBarsUnavailable("일봉 없음: LLY")):
+        resp = client.get("/api/report/LLY/moves")
+    assert resp.status_code == 502
