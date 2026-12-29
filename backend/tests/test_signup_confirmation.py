@@ -245,13 +245,18 @@ def test_mailed_link_finishes_signup_and_logs_in(fake_db, smtp, cheap_hash):
 
     # 계정 쓰기와 옛 로그인 상태 지우기가 커밋 하나에 들어 있고, 새 토큰은 그 뒤에 나간다.
     (upsert, params), cleared, first_commit, (issued, _), _ = db.log
-    assert upsert.startswith("INSERT INTO users") and params == ("a@b.com", "new-hash")
+    assert upsert.startswith("INSERT INTO users") and params == ("a@b.com", "a@b.com", "a@b.com", "new-hash")
     assert cleared == ("DELETE FROM refresh_tokens WHERE user_id = %s", ("u1",))
     assert first_commit == "commit"
     assert issued.startswith("INSERT INTO refresh_tokens")
     # 이미 있는 계정은 비밀번호가 있고 확인 전일 때만 바뀐다(실제 DB의 동작은 SQL의 계약).
     assert "ON CONFLICT (email) DO UPDATE" in upsert
     assert "WHERE users.password_hash IS NOT NULL AND users.email_verified_at IS NULL" in upsert
+    # 대소문자만 다른 계정이 있으면 그 계정의 이메일로, 없으면 소문자로 쓴다 — 읽기와 쓰기가 한 문장이다.
+    assert (
+        'VALUES (COALESCE((SELECT email FROM users WHERE lower(email COLLATE "C") = lower(%s COLLATE "C") '
+        'ORDER BY (email = %s) DESC, created_at LIMIT 1), lower(%s COLLATE "C")), %s, NOW())'
+    ) in upsert
 
 
 def test_confirm_changes_nothing_for_accounts_it_does_not_apply_to(fake_db, cheap_hash):
