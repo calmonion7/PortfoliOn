@@ -1,0 +1,116 @@
+// 소셜 로그인 실패 안내 — 실패하고 로그인되지 않은 채 돌아오면 로그인 화면이 알려 준다.
+// 표시(sessionStorage 'oauth_failed')를 남기는 쪽은 auth-bootstrap.test.jsx가 본다. 여기는 읽는 쪽이다.
+import { render, screen, fireEvent, act } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+
+// jsdom엔 matchMedia가 없다 — 폰과 PC를 값으로 바꿔 가며 둘 다 본다.
+const view = vi.hoisted(() => ({ mobile: false }))
+vi.mock('../hooks/useIsMobile', () => ({ default: () => view.mobile }))
+// 되감기는 문서를 떠나는 일이라 jsdom에서 할 수 없다 — 떠난 뒤의 문서는 다시 렌더해서 흉내 낸다.
+vi.mock('../utils/oauthHistory', () => ({ markOAuthStart: vi.fn(), returnFromOAuth: vi.fn() }))
+
+import App from '../App'
+import LoginPage from '../pages/LoginPage'
+
+const NOTICE = '로그인하지 못했어요. 다시 시도해 주세요. 계속 안 되면 이메일이 확인된 계정인지 봐 주세요.'
+const notice = () => screen.queryByRole('alert')
+const mark = () => sessionStorage.getItem('oauth_failed')
+const button = (name) => screen.getByRole('button', { name })
+const splash = () => document.querySelector('.oauth-splash')
+const at = ({ search = '', hash = '' } = {}) => {
+  vi.stubGlobal('location', {
+    href: `http://localhost/${search}${hash}`, origin: 'http://localhost', pathname: '/', search, hash,
+    replace: vi.fn(), assign: vi.fn(), reload: vi.fn(),
+  })
+}
+const firePageShow = () => act(() => { window.dispatchEvent(new Event('pageshow')) })
+
+beforeEach(() => {
+  vi.spyOn(window.history, 'replaceState').mockImplementation(() => {})
+  localStorage.clear()
+  sessionStorage.clear()
+  at()
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  localStorage.clear()
+  sessionStorage.clear()
+})
+
+describe.each([['폰', true], ['PC', false]])('소셜 로그인 실패 안내 — %s', (_, mobile) => {
+  beforeEach(() => { view.mobile = mobile })
+
+  it('실패하고 돌아오면 안내가 보이고, 문서가 한 번 더 바뀌어도 남는다', () => {
+    at({ search: '?error=oauth_failed' })
+    const { unmount } = render(<App />)
+    expect(notice()).toHaveTextContent(NOTICE)
+    unmount()
+
+    at()
+    render(<App />)
+    expect(notice()).toHaveTextContent(NOTICE)
+    expect(notice().previousElementSibling).toHaveClass('lead')
+  })
+
+  it.each([['스스로 취소', '?error=oauth_denied'], ['일반 로드', '']])('%s → 안내 없음', (_, search) => {
+    at({ search })
+    render(<App />)
+    expect(button('Google로 계속')).toBeInTheDocument()
+    expect(notice()).toBeNull()
+  })
+
+  describe.each([['로그인', false], ['회원가입', true]])('%s 화면에서 떠났다가 그대로 복원되면', (_, signup) => {
+    beforeEach(() => {
+      render(<LoginPage />)
+      if (signup) fireEvent.click(button('회원가입'))
+      fireEvent.click(button('Google로 계속'))
+      expect(splash()).not.toBeNull()
+    })
+
+    it('실패했을 때 스플래시가 걷히고 안내가 보인다', () => {
+      sessionStorage.setItem('oauth_failed', '1')
+      firePageShow()
+      expect(splash()).toBeNull()
+      expect(button('Google로 계속')).toBeInTheDocument()
+      expect(notice()).toHaveTextContent(NOTICE)
+    })
+
+    it('실패 표시가 없으면 안내 없이 화면만 돌아온다', () => {
+      firePageShow()
+      expect(splash()).toBeNull()
+      expect(notice()).toBeNull()
+    })
+  })
+
+  describe('안내가 떠 있을 때', () => {
+    beforeEach(() => { sessionStorage.setItem('oauth_failed', '1') })
+
+    it.each(['Google로 계속', 'GitHub로 계속'])('%s를 누르면 지워져, 취소하고 돌아와도 다시 보이지 않는다', (name) => {
+      render(<LoginPage />)
+      expect(notice()).not.toBeNull()
+      fireEvent.click(button(name))
+      expect(mark()).toBeNull()
+      firePageShow()
+      expect(notice()).toBeNull()
+    })
+
+    it('이메일로 로그인하면 지워지고, 그 로그인의 오류만 보인다', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401, json: async () => ({ detail: '이메일 로그인 오류' }) }))
+      render(<LoginPage />)
+      expect(notice()).not.toBeNull()
+      fireEvent.submit(document.querySelector('form'))
+      expect(mark()).toBeNull()
+      expect(notice()).toBeNull()
+      expect(await screen.findByText('이메일 로그인 오류')).toBeInTheDocument()
+      expect(notice()).toBeNull()
+    })
+
+    it('비밀번호 정하기 화면에는 보이지 않는다', () => {
+      at({ hash: '#signup=aaa.bbb.ddd' })
+      render(<LoginPage />)
+      expect(screen.getByRole('heading', { name: '비밀번호 정하기' })).toBeInTheDocument()
+      expect(notice()).toBeNull()
+    })
+  })
+})
