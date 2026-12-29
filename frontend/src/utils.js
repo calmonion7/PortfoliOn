@@ -1,7 +1,7 @@
 // 표시 포매터 정본 (task#271).
 // 이름에 **입력 단위**를 박는다 — 단위 오적용이 호출부에서 문법적으로 눈에 걸리게 하기 위함이다.
 // (`krFmt`가 '억원' 입력 가정인 줄 모르고 주식수를 넘겨 "541.4조"가 뜨던 부류의 재발 방지.)
-// 빈값은 5종 모두 '—'(em dash)로 통일.
+// 빈값은 '—'(em dash)로 통일하되, 원화 금액 자리인 fmtKrwCompact만 '₩—'.
 
 // 절대 가격. KR=₩ 정수 locale / US=$ 소수 2자리 locale.
 export const fmtPrice = (val, market) => {
@@ -26,6 +26,18 @@ export const fmtEokWon = (v) => {
   if (v == null) return '—'
   if (Math.abs(v) >= 10000) return `${(v / 10000).toFixed(1)}조`
   return `${Math.round(v).toLocaleString()}억`
+}
+
+// 입력 단위: **원**. 만·억·조·경 축약, 1만 미만은 전액.
+export const fmtKrwCompact = (n) => {
+  if (n == null || !isFinite(n)) return '₩—'
+  const sign = n < 0 ? '-' : ''
+  const v = Math.abs(n)
+  if (v >= 1e16) return `${sign}₩${(v / 1e16).toFixed(1)}경`
+  if (v >= 1e12) return `${sign}₩${(v / 1e12).toFixed(1)}조`
+  if (v >= 1e8) return `${sign}₩${(v / 1e8).toFixed(1)}억`
+  if (v >= 1e4) return `${sign}₩${Math.round(v / 1e4).toLocaleString('ko-KR')}만`
+  return `${sign}₩${Math.round(v).toLocaleString('ko-KR')}`
 }
 
 // 입력 단위: **주(株)**, 국내. 억·만 축약. 순매도 누적이 음수라 부호를 보존한다.
