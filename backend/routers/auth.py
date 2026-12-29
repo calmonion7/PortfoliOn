@@ -44,7 +44,7 @@ def _enforce_rate_limit(
     if retry_after is not None:
         raise HTTPException(
             status_code=429,
-            detail="Too many requests",
+            detail="시도가 너무 많아요. 잠시 뒤 다시 시도해 주세요.",
             headers={"Retry-After": str(max(1, round(retry_after)))},
         )
 
@@ -162,9 +162,9 @@ def login(req: LoginRequest, request: Request):
     _enforce_rate_limit(request, "login", _LOGIN_LIMIT, _LOGIN_WINDOW_S)
     user = auth_service.get_user_by_email(req.email)
     if not user or not user.get("password_hash"):
-        raise HTTPException(401, "Invalid credentials")
+        raise HTTPException(401, "이메일 또는 비밀번호가 맞지 않아요.")
     if not auth_service.verify_password(req.password, user["password_hash"]):
-        raise HTTPException(401, "Invalid credentials")
+        raise HTTPException(401, "이메일 또는 비밀번호가 맞지 않아요.")
     if auth_service.needs_email_verification(user):
         raise HTTPException(403, "이메일 확인이 필요해요. 이메일이 같은 Google이나 GitHub 계정으로 로그인해 주세요.")
     return auth_service.issue_tokens(str(user["id"]))
