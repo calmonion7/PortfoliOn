@@ -1944,6 +1944,48 @@ API 키 레인은 `_API_KEY_USER_ID` 하나를 공유하므로 그 레인 안에
 
 ---
 
+### `GET /api/report/{ticker}/moves`
+
+최근 30일 동안 크게 움직인 날과 그 무렵 소식. 히스토리 탭용. 붙는 뉴스·공시는 **움직인 원인이 아니라 그 무렵 소식**이다(직전 거래일부터 그날까지 나온 것).
+
+**Auth:** Bearer token 필요
+
+**Path Parameter:** `ticker` — 종목 코드
+
+**Response `200`**
+```json
+{
+  "threshold_pct": 5.0,
+  "moves": [
+    {
+      "date": "2026-05-18",
+      "change_pct": -6.12,
+      "news": [
+        { "title": "...", "link": "https://...", "publisher": "...", "date": "2026-05-18" }
+      ],
+      "disclosures": [
+        { "rcept_no": "20260515000001", "rcept_dt": "2026-05-15", "report_nm": "...", "pblntf_ty": "B", "dart_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20260515000001" }
+      ]
+    }
+  ]
+}
+```
+
+| 필드 | 타입 | 설명 |
+|---|---|---|
+| `threshold_pct` | number | 움직인 날의 기준(전 거래일 종가 대비 등락률의 절댓값, %) |
+| `moves` | object[] | 기준 이상 움직인 날, 최신순. 없으면 `[]` |
+| `moves[].date` | string | 거래일(시장 현지 날짜, `YYYY-MM-DD`). 일봉으로 계산하며 현지 16시 전에는 오늘을 뺀다. KR은 KRX 정규장 종가 |
+| `moves[].change_pct` | number | 전 거래일 종가 대비 등락률(%), 소수 둘째 자리 |
+| `moves[].news` | object[] | 저장된 리포트 스냅샷의 뉴스(최신순, 중복 제거). `date`는 시장 현지 날짜, `link`·`publisher`는 없으면 `""`. 없으면 `[]` |
+| `moves[].disclosures` | object[] | DART 공시(접수일 최신순). US는 항상 `[]` |
+
+**Response `404`** — 등록되지 않은 종목
+
+**Response `502`** — 일봉을 받지 못함(움직인 날이 없는 것과 구분)
+
+---
+
 ### `GET /api/report/{ticker}/{date_str}`
 
 특정 날짜의 리포트 내용 조회.

@@ -3,6 +3,7 @@ import api from '../../api'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Legend } from 'recharts'
 import { fmtPrice as fmt } from '../../utils'
 import { TH, TD } from './reportUtils.jsx'
+import PriceMovesSection from './PriceMovesSection'
 
 export default function HistoryTab({ ticker, market }) {
   const [history, setHistory] = useState([])
@@ -114,6 +115,8 @@ export default function HistoryTab({ ticker, market }) {
           </ResponsiveContainer>
         )}
       </div>
+
+      <PriceMovesSection ticker={ticker} />
 
       {/* 날짜 비교 섹션 */}
       <div>
