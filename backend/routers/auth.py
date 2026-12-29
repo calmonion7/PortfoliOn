@@ -241,6 +241,10 @@ def _state_ok(request: Request, state: str) -> bool:
 
 @router.get("/oauth/google")
 async def oauth_google(request: Request):
+    # 하나만 있어도 보내지 않는다 — SECRET은 돌아온 뒤에 쓰므로 그대로 보내면 다녀온 뒤에 실패한다.
+    if not (os.environ.get("GOOGLE_CLIENT_ID") and os.environ.get("GOOGLE_CLIENT_SECRET")):
+        frontend = os.environ.get("FRONTEND_URL", "")
+        return _no_cache_redirect(f"{frontend}/?error=oauth_unavailable")
     state = _make_state()
     redirect_uri = os.environ["FRONTEND_URL"] + "/api/auth/oauth/google/callback"
     params = urlencode({
@@ -308,6 +312,9 @@ async def oauth_google_callback(request: Request):
 
 @router.get("/oauth/github")
 async def oauth_github(request: Request):
+    if not (os.environ.get("GITHUB_CLIENT_ID") and os.environ.get("GITHUB_CLIENT_SECRET")):
+        frontend = os.environ.get("FRONTEND_URL", "")
+        return _no_cache_redirect(f"{frontend}/?error=oauth_unavailable")
     state = _make_state()
     redirect_uri = os.environ["FRONTEND_URL"] + "/api/auth/oauth/github/callback"
     params = urlencode({

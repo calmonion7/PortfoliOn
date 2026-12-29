@@ -7,6 +7,7 @@ import Skeleton from '../components/ui/Skeleton'
 import DashboardCard from '../components/portfolio/DashboardCard'
 import FlashValue from '../components/portfolio/FlashValue'
 import { fmt } from '../components/ui/icons'
+import { fmtKrwCompact } from '../utils'
 import Button from '../components/ui/Button'
 import useIsMobile from '../hooks/useIsMobile'
 import useCountUp from '../hooks/useCountUp'
@@ -17,16 +18,6 @@ import MacroTab from './MacroTab'
 import Analytics from './Analytics'
 import RebalanceTab from './RebalanceTab'
 import ExposureTab from './ExposureTab'
-
-// 평가금액 한국식 억/만 축약 (예: 84,975,545 → ₩8,498만, 1억 이상은 ₩X.X억)
-const fmtKrwCompact = (n) => {
-  if (n == null || !isFinite(n)) return '₩—'
-  const sign = n < 0 ? '-' : ''
-  const v = Math.abs(n)
-  if (v >= 1e8) return `${sign}₩${(v / 1e8).toFixed(1)}억`
-  if (v >= 1e4) return `${sign}₩${Math.round(v / 1e4).toLocaleString('ko-KR')}만`
-  return `${sign}₩${Math.round(v).toLocaleString('ko-KR')}`
-}
 
 const DividendSummary = ({ totals }) => {
   if (!totals || !totals.total_expected_annual_income_krw) return null

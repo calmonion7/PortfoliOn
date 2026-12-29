@@ -165,6 +165,8 @@ list 60s · dashboard 300s · correlation 300s · sector 300s · macro 300s · q
 
 ### 2.2 Google OAuth 2.0
 
+`GET /api/auth/oauth/google`·`/oauth/github`는 자기 제공자의 `CLIENT_ID`와 `CLIENT_SECRET` 가운데 하나라도 없거나 비어 있으면 `state`와 쿠키 없이 `{FRONTEND_URL}/?error=oauth_unavailable`로 돌려보낸다(§2.3도 같다).
+
 `GET /api/auth/oauth/google` → `_no_cache_redirect`로 `https://accounts.google.com/o/oauth2/v2/auth?...`
 
 - 파라미터: `response_type=code`, `client_id`, `redirect_uri = FRONTEND_URL + "/api/auth/oauth/google/callback"`, `scope="openid email profile"`, `state`.

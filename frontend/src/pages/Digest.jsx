@@ -180,11 +180,11 @@ export default function Digest() {
                 {digest.events_7d.map((ev, i) => (
                   <div key={i} style={{ display: 'flex', gap: 12, alignItems: 'center', fontSize: 13 }}>
                     <span className="tnum" style={{ color: 'var(--accent)', minWidth: 36 }}>D-{ev.days_until}</span>
-                    <span>{ev.ticker}</span>
+                    <span style={{ whiteSpace: 'nowrap' }}>{ev.ticker}</span>
                     {nameMap[ev.ticker] && nameMap[ev.ticker] !== ev.ticker && (
-                      <span className="muted" style={{ fontSize: 11 }}>{nameMap[ev.ticker]}</span>
+                      <span className="muted" style={{ fontSize: 11, minWidth: 0, wordBreak: 'keep-all', overflowWrap: 'break-word' }}>{nameMap[ev.ticker]}</span>
                     )}
-                    <span className="muted">{ev.event_type === 'earnings' ? '실적발표' : '배당락일'}</span>
+                    <span className="muted" style={{ whiteSpace: 'nowrap' }}>{ev.event_type === 'earnings' ? '실적발표' : '배당락일'}</span>
                   </div>
                 ))}
               </div>
