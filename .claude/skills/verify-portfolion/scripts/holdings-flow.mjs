@@ -30,4 +30,16 @@ await drive("holdings-flow", "http://127.0.0.1:4370", async (t) => {
   await tab("관심").click();
   await card.waitFor();
   ok("보유에서 지우면 관심으로 돌아간다", await card.getByTitle("보유로 이동").isVisible());
+
+  // 아주 큰 금액도 좁은 폰에서 한 줄에 들어간다. 종목은 drive 가 끝나며 관심으로 돌려놓는다
+  await promote(123456789012, 99999999.99);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto(`${BASE}/portfolio`);
+  const hero = page.locator(".hero .val");
+  await hero.filter({ hasText: /경$/ }).waitFor();
+  await page.waitForTimeout(1000); // 카운트업 800ms
+  const box = await hero.evaluate((el) => ({ page: document.documentElement.scrollWidth, scroll: el.scrollWidth, client: el.clientWidth, height: el.getBoundingClientRect().height, text: el.textContent }));
+  ok("360px 에서 큰 금액이 화면을 옆으로 밀지 않는다", box.page <= 360 && box.scroll <= box.client, JSON.stringify(box));
+  ok("360px 에서 큰 금액이 한 줄이다", box.height < 60, JSON.stringify(box));
+  await snap("3-big-amount");
 });

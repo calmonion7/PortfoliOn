@@ -270,22 +270,34 @@ async def oauth_google_callback(request: Request):
     code = request.query_params.get("code")
     redirect_uri = os.environ["FRONTEND_URL"] + "/api/auth/oauth/google/callback"
     async with httpx.AsyncClient() as client:
-        token_resp = await client.post(
-            "https://oauth2.googleapis.com/token",
-            data={"code": code, "client_id": os.environ["GOOGLE_CLIENT_ID"],
-                  "client_secret": os.environ["GOOGLE_CLIENT_SECRET"],
-                  "redirect_uri": redirect_uri, "grant_type": "authorization_code"},
-        )
-    token_data = token_resp.json()
-    id_token = token_data.get("id_token", "")
-    if not id_token or id_token.count(".") < 2:
+        try:
+            token_resp = await client.post(
+                "https://oauth2.googleapis.com/token",
+                data={"code": code, "client_id": os.environ["GOOGLE_CLIENT_ID"],
+                      "client_secret": os.environ["GOOGLE_CLIENT_SECRET"],
+                      "redirect_uri": redirect_uri, "grant_type": "authorization_code"},
+            )
+            token_data = token_resp.json()
+        except (httpx.HTTPError, ValueError) as e:
+            # KeyError는 잡지 않는다 — 환경변수 누락이 로그인 실패로 가려진다.
+            logger.warning(f"[OAuth] google 토큰 교환 실패: {type(e).__name__}")
+            frontend = os.environ.get("FRONTEND_URL", "")
+            return _no_cache_redirect(f"{frontend}/?error=oauth_failed")
+    id_token = token_data.get("id_token") if isinstance(token_data, dict) else None
+    if not isinstance(id_token, str) or id_token.count(".") < 2:
         frontend = os.environ.get("FRONTEND_URL", "")
         return _no_cache_redirect(f"{frontend}/?error=oauth_failed")
     import base64 as _b64, json as _json
     _payload = id_token.split(".")[1] + "=="
-    userinfo = _json.loads(_b64.urlsafe_b64decode(_payload))
+    try:
+        userinfo = _json.loads(_b64.urlsafe_b64decode(_payload))
+        email, sub = userinfo["email"], userinfo["sub"]
+    except (ValueError, KeyError, TypeError) as e:
+        logger.warning(f"[OAuth] google id_token 해석 실패: {type(e).__name__}")
+        frontend = os.environ.get("FRONTEND_URL", "")
+        return _no_cache_redirect(f"{frontend}/?error=oauth_failed")
     user = auth_service.upsert_oauth_user(
-        userinfo["email"], "google", userinfo["sub"],
+        email, "google", sub,
         email_verified=userinfo.get("email_verified") in (True, "true"),
     )
     if user is None:
@@ -329,25 +341,41 @@ async def oauth_github_callback(request: Request):
     code = request.query_params.get("code")
     redirect_uri = os.environ["FRONTEND_URL"] + "/api/auth/oauth/github/callback"
     async with httpx.AsyncClient() as client:
-        token_resp = await client.post(
-            "https://github.com/login/oauth/access_token",
-            headers={"Accept": "application/json"},
-            data={"code": code, "client_id": os.environ["GITHUB_CLIENT_ID"],
-                  "client_secret": os.environ["GITHUB_CLIENT_SECRET"],
-                  "redirect_uri": redirect_uri},
-        )
-        token_data = token_resp.json()
-        access_token = token_data.get("access_token")
+        try:
+            token_resp = await client.post(
+                "https://github.com/login/oauth/access_token",
+                headers={"Accept": "application/json"},
+                data={"code": code, "client_id": os.environ["GITHUB_CLIENT_ID"],
+                      "client_secret": os.environ["GITHUB_CLIENT_SECRET"],
+                      "redirect_uri": redirect_uri},
+            )
+            token_data = token_resp.json()
+        except (httpx.HTTPError, ValueError) as e:
+            # KeyError는 잡지 않는다 — 환경변수 누락이 로그인 실패로 가려진다.
+            logger.warning(f"[OAuth] github 토큰 교환 실패: {type(e).__name__}")
+            frontend = os.environ.get("FRONTEND_URL", "")
+            return _no_cache_redirect(f"{frontend}/?error=oauth_failed")
+        access_token = token_data.get("access_token") if isinstance(token_data, dict) else None
         if not access_token:
             # 토큰교환 실패(만료 code·client_secret 불일치 등) — 프로필 조회로 진행하면
             # 401 응답을 파싱하다 raw 500이 된다.
             frontend = os.environ.get("FRONTEND_URL", "")
             return _no_cache_redirect(f"{frontend}/?error=oauth_failed")
         headers = {"Authorization": f"token {access_token}", "Accept": "application/json"}
-        profile_resp = await client.get("https://api.github.com/user", headers=headers)
-        emails_resp = await client.get("https://api.github.com/user/emails", headers=headers)
-    profile = profile_resp.json()
-    emails = emails_resp.json()
+        try:
+            profile_resp = await client.get("https://api.github.com/user", headers=headers)
+            profile = profile_resp.json()
+        except (httpx.HTTPError, ValueError) as e:
+            logger.warning(f"[OAuth] github 프로필 조회 실패: {type(e).__name__}")
+            frontend = os.environ.get("FRONTEND_URL", "")
+            return _no_cache_redirect(f"{frontend}/?error=oauth_failed")
+        try:
+            emails_resp = await client.get("https://api.github.com/user/emails", headers=headers)
+            emails = emails_resp.json()
+        except (httpx.HTTPError, ValueError) as e:
+            # 멈추지 않는다 — 목록이 없으면 아래에서 프로필 이메일로, 확인 안 된 것으로 넘긴다.
+            logger.warning(f"[OAuth] github 이메일 목록 조회 실패: {type(e).__name__}")
+            emails = None
     frontend = os.environ.get("FRONTEND_URL", "")
     # 토큰교환 *이후* 두 콜의 에러 본문을 성공 본문처럼 파싱하면 미포착 500이 된다:
     #   ⓐ `/user`가 에러 dict면 `profile["id"]` → KeyError

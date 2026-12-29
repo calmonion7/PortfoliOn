@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { fmtPrice, fmtUsdCompact, fmtEokWon, fmtSharesKr, fmtSharesUs } from './utils'
+import { fmtPrice, fmtUsdCompact, fmtEokWon, fmtSharesKr, fmtSharesUs, fmtKrwCompact } from './utils'
 
-// 표시 포매터 정본 5종의 계약 핀 (task#271).
+// 표시 포매터 정본의 계약 핀 (task#271). 빈값은 '—'이고 fmtKrwCompact만 '₩—'다.
 // 이 파일이 정본의 유일한 자동 게이트다 — 소비처 7개 차트 컴포넌트는 recharts라
 // jsdom에서 SVG가 아예 안 그려져(§9.3) tickFormatter 출력을 단언할 수 없다.
 
@@ -100,5 +100,27 @@ describe('fmtSharesUs — 입력 단위: 주(株), 해외', () => {
   it('대조군 — 포매터는 음수 부호만 넣는다(소비처가 +를 붙이므로 이중 부호 금지)', () => {
     expect(fmtSharesUs(1.5e9).startsWith('+')).toBe(false)
     expect(fmtSharesUs(0).startsWith('+')).toBe(false)
+  })
+})
+
+describe('fmtKrwCompact — 입력 단위: 원', () => {
+  it('1조 미만은 전액·만·억', () => {
+    expect(fmtKrwCompact(1234)).toBe('₩1,234')
+    expect(fmtKrwCompact(84_975_545)).toBe('₩8,498만')
+    expect(fmtKrwCompact(9999.9e8)).toBe('₩9999.9억')
+  })
+  it('1e12 이상은 조', () => {
+    expect(fmtKrwCompact(1e12)).toBe('₩1.0조')
+    expect(fmtKrwCompact(1.23456e12)).toBe('₩1.2조')
+    expect(fmtKrwCompact(9999.9e12)).toBe('₩9999.9조')
+  })
+  it('1e16 이상은 경', () => {
+    expect(fmtKrwCompact(1e16)).toBe('₩1.0경')
+    expect(fmtKrwCompact(1.728395e22)).toBe('₩1728395.0경')
+  })
+  it('부호는 ₩ 앞, 빈값은 ₩—', () => {
+    expect(fmtKrwCompact(-1.5e12)).toBe('-₩1.5조')
+    expect(fmtKrwCompact(null)).toBe('₩—')
+    expect(fmtKrwCompact(NaN)).toBe('₩—')
   })
 })

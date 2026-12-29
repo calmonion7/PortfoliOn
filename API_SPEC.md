@@ -203,7 +203,7 @@ Google OAuth 로그인 시작. Google 로그인 페이지로 리다이렉트하�
 
 Google OAuth 콜백. 처리 후 `?oauth=<code>` 쿼리 파라미터와 함께 프론트엔드로 리다이렉트(토큰은 실리지 않는다 — 프론트가 그 code를 `GET /api/auth/oauth/token`으로 교환한다, 아래 참조).
 
-**실패 경로** — 프론트엔드로 `?error=<사유>` 리다이렉트하며 500을 내지 않는다. 사용자가 인가 화면에서 **취소**하면 `?error=oauth_denied`, 토큰교환이 `id_token`을 주지 못하거나 그 값이 JWT 형태가 아니면 `?error=oauth_failed`. 아직 이 구글 계정과 이어진 회원이 없는데 `id_token`의 `email_verified`가 참이 아니면 잇거나 만들지 않고 `?error=oauth_failed`. `state`의 서명이 틀리거나 쿠키 `oauth_state`가 없거나 `state`와 다르면 `?error=oauth_failed`(쿠키는 지우지 않는다).
+**실패 경로** — 프론트엔드로 `?error=<사유>` 리다이렉트하며 500을 내지 않는다. 사용자가 인가 화면에서 **취소**하면 `?error=oauth_denied`, 토큰교환이 `id_token`을 주지 못하거나 그 값이 JWT 형태가 아니면 `?error=oauth_failed`. 구글과 통신하지 못했거나(시간 초과·끊김) 토큰교환 답이나 `id_token` 페이로드를 읽지 못한 경우, 그 안에 `email`·`sub`가 없는 경우도 `?error=oauth_failed`. 아직 이 구글 계정과 이어진 회원이 없는데 `id_token`의 `email_verified`가 참이 아니면 잇거나 만들지 않고 `?error=oauth_failed`. `state`의 서명이 틀리거나 쿠키 `oauth_state`가 없거나 `state`와 다르면 `?error=oauth_failed`(쿠키는 지우지 않는다).
 
 **계정 연결** — 이미 이어진 회원은 그대로 로그인한다. 아니면 같은 이메일의 계정에 잇고, 없으면 만든다. 그 계정이 이메일 확인 전인 비밀번호 계정이면(이미 이어진 경우 포함) 비밀번호와 기존 refresh token을 지우고 확인된 계정으로 바꾼다. 확인된 계정의 비밀번호와 refresh token은 남는다. 같은 이메일은 영문 대소문자를 가리지 않고 판단한다(해당하는 계정이 여럿이면 표기가 똑같은 계정, 없으면 먼저 만든 계정). 새 계정의 이메일은 소문자로 저장하고, 이미 있는 계정의 표기는 바꾸지 않는다.
 
@@ -221,7 +221,7 @@ GitHub OAuth 로그인 시작. GitHub 로그인 페이지로 리다이렉트하�
 
 GitHub OAuth 콜백. 처리 후 `?oauth=<code>` 쿼리 파라미터와 함께 프론트엔드로 리다이렉트(토큰은 실리지 않는다 — 프론트가 그 code를 `GET /api/auth/oauth/token`으로 교환한다, 아래 참조).
 
-**실패 경로** — 구글 콜백과 같은 파라미터로 프론트엔드에 되돌리며 500을 내지 않는다. 인가 화면 **취소**는 `?error=oauth_denied`(이 판정이 `state` 검증보다 **먼저**다 — 취소 콜백엔 `code`가 없다). 토큰교환이 `access_token`을 주지 못한 경우 · 프로필 조회 응답이 성공 본문 형태가 아닌 경우 · 이메일이 하나도 없는 경우 · 아직 이 GitHub 계정과 이어진 회원이 없는데 `/user/emails`에 primary이면서 verified인 주소가 없는 경우는 모두 `?error=oauth_failed`. `state`의 서명이 틀리거나 쿠키 `oauth_state`가 없거나 `state`와 다르면 `?error=oauth_failed`(쿠키는 지우지 않는다).
+**실패 경로** — 구글 콜백과 같은 파라미터로 프론트엔드에 되돌리며 500을 내지 않는다. 인가 화면 **취소**는 `?error=oauth_denied`(이 판정이 `state` 검증보다 **먼저**다 — 취소 콜백엔 `code`가 없다). 토큰교환이 `access_token`을 주지 못한 경우 · 토큰교환이나 프로필 조회에서 GitHub와 통신하지 못했거나(시간 초과·끊김) 답을 읽지 못한 경우 · 프로필 조회 응답이 성공 본문 형태가 아닌 경우 · 이메일이 하나도 없는 경우 · 아직 이 GitHub 계정과 이어진 회원이 없는데 `/user/emails`에 primary이면서 verified인 주소가 없는 경우는 모두 `?error=oauth_failed`. `state`의 서명이 틀리거나 쿠키 `oauth_state`가 없거나 `state`와 다르면 `?error=oauth_failed`(쿠키는 지우지 않는다). `/user/emails`만 통신하지 못했거나 답을 읽지 못하면 로그인을 멈추지 않는다 — 이미 이어진 회원은 프로필 이메일로 계속 로그인하고, 프로필 이메일이 없거나 이어진 회원이 아니면 `?error=oauth_failed`.
 
 **계정 연결** — 구글 콜백과 같다.
 
