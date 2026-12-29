@@ -176,14 +176,16 @@ export default function Digest() {
           {digest.events_7d.length > 0 && (
             <div className="card" style={{ marginBottom: 12, padding: '12px 16px' }}>
               <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>향후 7일 이벤트</div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 {digest.events_7d.map((ev, i) => (
-                  <div key={i} style={{ display: 'flex', gap: 12, alignItems: 'center', fontSize: 13 }}>
+                  <div key={i} style={{ display: 'flex', gap: 12, alignItems: 'baseline', fontSize: 13 }}>
                     <span className="tnum" style={{ color: 'var(--accent)', minWidth: 36 }}>D-{ev.days_until}</span>
-                    <span style={{ whiteSpace: 'nowrap' }}>{ev.ticker}</span>
-                    {nameMap[ev.ticker] && nameMap[ev.ticker] !== ev.ticker && (
-                      <span className="muted" style={{ fontSize: 11, minWidth: 0, wordBreak: 'keep-all', overflowWrap: 'break-word' }}>{nameMap[ev.ticker]}</span>
-                    )}
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ whiteSpace: 'nowrap', fontWeight: 600 }}>{ev.ticker}</span>
+                      {nameMap[ev.ticker] && nameMap[ev.ticker] !== ev.ticker && (
+                        <div className="muted" style={{ fontSize: 11, marginTop: 1, wordBreak: 'keep-all', overflowWrap: 'break-word' }}>{nameMap[ev.ticker]}</div>
+                      )}
+                    </div>
                     <span className="muted" style={{ whiteSpace: 'nowrap' }}>{ev.event_type === 'earnings' ? '실적발표' : '배당락일'}</span>
                   </div>
                 ))}
