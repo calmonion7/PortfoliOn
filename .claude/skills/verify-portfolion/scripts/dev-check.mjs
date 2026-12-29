@@ -11,11 +11,7 @@ await drive("dev-check", "http://127.0.0.1:8084", async (t) => {
   ok("로그인하지 않으면 막는다", (await fetch(`${BASE}/api/portfolio`)).status === 401);
 
   await login(`${password}x`);
-<<<<<<< HEAD
   await page.getByText("이메일이나 비밀번호가 맞지 않아요.").waitFor();
-=======
-  await page.getByText("이메일 또는 비밀번호가 맞지 않아요.").waitFor();
->>>>>>> refs/pipeline/main
   ok("틀린 비밀번호로는 들어가지 못한다", await page.locator('input[type="password"]').isVisible());
   await enter();
   await tab("관심").click();
