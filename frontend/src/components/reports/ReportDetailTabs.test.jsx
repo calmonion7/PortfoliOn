@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import api from '../../api'
 import ReportDetailTabs from './ReportDetailTabs'
 
 // task#324 (ADR-0047) — 심층 리포트를 리포트 상세의 탭으로 흡수한다.
@@ -21,11 +22,15 @@ const REPORT_DOC = {
 }
 
 vi.mock('../../hooks/useIsMobile', () => ({ default: () => false }))   // jsdom엔 matchMedia가 없다
+vi.mock('../Toast', () => ({ useToast: () => ({ showToast: vi.fn() }) }))   // 지표 탭의 컨센서스 차트가 쓴다
 vi.mock('../../api', () => ({
   default: {
     get: vi.fn((url) => {
       if (/\/api\/analyst-reports\/[^/]+\/[^/]+$/.test(url)) return Promise.resolve({ data: REPORT_DOC })
       if (/\/api\/analyst-reports\/[^/]+$/.test(url)) return Promise.resolve({ data: { reports: [{ published_date: '2026-07-25' }, { published_date: '2026-06-30' }] } })
+      if (url.endsWith('/earnings-comparison')) return Promise.resolve({ data: { quarters: [
+        { period: '2026-06', metrics: [{ key: 'operating_income', estimate: 1e12, actual: 1.1e12, diff: 1e11, diff_pct: 10 }] },
+      ] } })
       return Promise.resolve({ data: {} })
     }),
   },
@@ -188,5 +193,28 @@ describe('사업분석 탭 7단 그룹 헤더 (task#358)', () => {
   it('발행물이 없으면 심층 전환 줄이 없다 — 대조군', () => {
     openAnalysis()
     expect(screen.queryByText('발행 시점 리스크 요인은 심층 리포트 탭 →')).toBeNull()
+  })
+})
+
+describe('지표 탭 재무·수주 — 실적 예상 비교', () => {
+  const openFinancials = (props = {}) => {
+    renderTabs(props)
+    fireEvent.click(screen.getByText('📈 지표'))
+  }
+
+  it('재무·수주를 누르면 실적 예상 비교 표가 나온다', async () => {
+    openFinancials()
+    fireEvent.click(screen.getByText('재무·수주'))
+
+    expect(await screen.findByText('실적 예상 비교')).toBeTruthy()
+    expect(screen.getByRole('table').textContent).toContain('26.06 영업이익')
+  })
+
+  it('ETF에는 나오지 않는다 — 재무·수주 서브탭이 없고 조회도 하지 않는다', () => {
+    openFinancials({ summary: { ...SUMMARY, is_etf: true } })
+
+    expect(screen.queryByText('재무·수주')).toBeNull()
+    expect(screen.queryByText('실적 예상 비교')).toBeNull()
+    expect(api.get.mock.calls.map(c => c[0]).filter(u => u.endsWith('/earnings-comparison'))).toEqual([])
   })
 })

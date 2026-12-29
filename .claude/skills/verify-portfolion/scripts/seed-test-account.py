@@ -17,6 +17,13 @@ REPORT = {
     "ticker": TICKER, "name": "검증용 가짜 종목", "market": "US", "price": 100.0, "sector": "Test", "industry": "Fictional",
     "target_mean": 150.0, "target_high": 170.0, "target_low": 130.0, "buy": 8, "hold": 4, "sell": 1,
     "per": 15.0, "pbr": 2.0, "daily_rsi": RSI, "weekly_rsi": RSI, "monthly_rsi": RSI,
+    # earnings-comparison.mjs 가 이 값을 본다: 웃돎, 예상 없음, 밑돎, 적자 예상
+    "earnings_history": [
+        {"period": "2024-12", "eps_estimate": -0.20, "eps_actual": 0.05},
+        {"period": "2025-03", "eps_estimate": 1.30, "eps_actual": 1.17},
+        {"period": "2025-06", "eps_estimate": None, "eps_actual": 1.40},
+        {"period": "2025-09", "eps_estimate": 1.50, "eps_actual": 1.65},
+    ],
 }
 
 password = os.environ["VERIFY_PASSWORD"]

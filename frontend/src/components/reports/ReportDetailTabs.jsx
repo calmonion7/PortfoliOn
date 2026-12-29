@@ -4,6 +4,7 @@ import Skeleton from '../ui/Skeleton'
 import { ConsensusSummary, VolumeRsiSnapshot, BacklogSection, RsiTable, TechnicalStats } from './DetailTab'
 import ConsensusChart from './ConsensusChart'
 import FinancialsChart from './FinancialsChart'
+import EarningsComparisonSection from './EarningsComparisonSection'
 import HistoryTab from './HistoryTab'
 import { ReportSectionCompetitors, MoatSection, KeyResourceSection, GrowthPlanSection, RisksSection, RecentDisclosuresSection, InsightsSection, hasMoatContent, hasKeyResourceContent, hasGrowthPlanContent, hasRisksContent, STANCE_CFG, _CHIP } from './Sections'
 import RelatedTechSection, { useRelatedTechs } from './RelatedTechSection'
@@ -124,6 +125,7 @@ export default function ReportDetailTabs({
                     financialsAnnual={summary.financials_annual}
                     market={market}
                   />
+                  <EarningsComparisonSection ticker={ticker} />
                   <BacklogSection ticker={ticker} market={market} />
                 </>
               )}
