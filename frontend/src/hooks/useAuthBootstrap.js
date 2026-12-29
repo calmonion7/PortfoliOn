@@ -65,18 +65,26 @@ export default function useAuthBootstrap() {
       setAuthLoading(false)
     }
 
+    // 로그인되지 않은 채 소셜 로그인 실패로 돌아왔음을 로그인 화면에 알린다. 토큰이 있으면 알리지
+    // 않는다 — 위의 지배적 상황(뒤로가기 재실행)에서 사용자는 로그인을 시도한 게 아니다.
+    // 이 문서는 곧 되감기거나 교체돼 React 상태로는 전할 수 없으므로 sessionStorage로 넘긴다 —
+    // 그래서 resolveStored()·returnFromOAuth()보다 먼저 불러야 한다.
+    const markFailed = () => {
+      if (!localStorage.getItem('access_token')) sessionStorage.setItem('oauth_failed', '1')
+    }
+
     const params = new URLSearchParams(window.location.search)
     const oauthCode = params.get('oauth')
     const oauthError = params.get('error')
 
-    // 에러 사유(oauth_denied·oauth_failed)는 표시하지 않는다 — 이 경로의 지배적 상황에서
-    // 사용자는 로그인을 시도한 게 아니므로 알림이 노이즈다(그릴링에서 통지 제외 선택).
+    // 실패(oauth_failed)만 알린다 — 스스로 취소한 것(oauth_denied)과 그 밖의 값은 알리지 않는다.
     // 실패 분기도 성공 분기와 **대칭으로** 되감는다(task#264). IdP 엔트리는 실패했다고
     // 사라지지 않으므로, 되감지 않으면 실패 후 뒤로가기 1회가 구글 화면으로 나간다.
     // resolveStored()를 먼저 두는 이유: returnFromOAuth()의 두 경로(history.go / replace)는
     // 비동기 내비게이션이라 그 사이 authLoading이 true로 남으면 스피너가 노출된다.
     if (oauthError) {
       window.history.replaceState({}, '', '/')
+      if (oauthError === 'oauth_failed') markFailed()
       resolveStored()
       logDiag('boot', { branch: 'error', session: !!localStorage.getItem('access_token') })
       returnFromOAuth()
@@ -103,6 +111,7 @@ export default function useAuthBootstrap() {
             returnFromOAuth()
           } else {
             // 코드 교환 실패(소진·만료 코드는 400) — 저장 토큰이 있으면 그대로 유지한다.
+            markFailed()
             resolveStored()
             logDiag('boot', { branch: 'oauth-fail', session: !!localStorage.getItem('access_token') })
             returnFromOAuth()
@@ -110,6 +119,7 @@ export default function useAuthBootstrap() {
         })
         .catch(() => {
           // 네트워크 실패도 세션 부재의 근거가 아니다.
+          markFailed()
           resolveStored()
           logDiag('boot', { branch: 'oauth-net', session: !!localStorage.getItem('access_token') })
           returnFromOAuth()
@@ -123,6 +133,12 @@ export default function useAuthBootstrap() {
       session: !!localStorage.getItem('access_token'),
     })
   }, [])
+
+  // 로그인되면 지난 실패 표시는 뜻이 없다. 세션이 생기는 모든 길이 이 state를 지나므로 여기서 지운다 —
+  // 남기면 로그아웃하거나 만료돼 돌아간 로그인 화면에 지난 안내가 다시 뜬다.
+  useEffect(() => {
+    if (session) sessionStorage.removeItem('oauth_failed')
+  }, [session])
 
   return { session, setSession, authLoading }
 }
