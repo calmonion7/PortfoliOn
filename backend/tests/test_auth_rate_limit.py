@@ -42,6 +42,7 @@ def test_B20_login_429_after_threshold_with_retry_after():
         blocked = c.post(_LOGIN_URL, json={"email": "a@b.com", "password": "x"}, headers=headers)
     assert blocked.status_code == 429
     assert "Retry-After" in blocked.headers
+    assert blocked.json()["detail"] == "요청이 너무 많아요. 잠시 뒤 다시 시도해 주세요."
 
 
 def test_B20_register_429_after_threshold(monkeypatch):
