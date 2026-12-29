@@ -73,7 +73,7 @@ export default function StockCard({
       {/* 종목 */}
       <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s?.name || ticker}</span>
+          <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s?.name || info.name || ticker}</span>
           {weather && <span title={weather.label} style={{ fontSize: 12, flexShrink: 0 }}>{weather.icon}</span>}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 2, flexWrap: 'wrap' }}>
