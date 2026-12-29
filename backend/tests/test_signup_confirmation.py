@@ -157,7 +157,7 @@ def test_register_existing_member_is_400_without_mail(fake_db, smtp, user):
     fake_db(user=user)
     r = _client().post(_REGISTER, json={"email": "a@b.com"})
     assert r.status_code == 400
-    assert r.json()["detail"] == "Email already registered"
+    assert r.json()["detail"] == "이미 가입된 이메일이에요."
     smtp.assert_not_called()
 
 

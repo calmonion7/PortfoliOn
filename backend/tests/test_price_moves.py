@@ -136,7 +136,11 @@ def test_missing_daily_bars_raise_instead_of_zero_moves(monkeypatch, df):
 
 def test_no_moves_is_empty_list_and_reads_no_news(monkeypatch):
     calls = _setup(monkeypatch, {"2026-12-21": 100.0, "2026-12-22": 101.0})
-    assert svc.get_price_moves("ZZCHECK", now=_KR_NOW) == {"threshold_pct": 5.0, "moves": []}
+    assert svc.get_price_moves("ZZCHECK", now=_KR_NOW) == {
+        "threshold_pct": 5.0,
+        "moves": [],
+        "closes": [{"date": "2026-12-21", "close": 100.0}, {"date": "2026-12-22", "close": 101.0}],
+    }
     assert len(calls["sql"]) == 1  # tickers 조회뿐
 
 
@@ -152,6 +156,68 @@ def test_daily_bars_use_regular_session(monkeypatch):
     args, kwargs = calls["history"][0]
     assert args == ("ZZCHECK", "KR", "KS", "daily")
     assert kwargs == {"yf_period": "3mo", "max_items": 40, "regular": True}
+
+
+# ── 한 달 종가 ─────────────────────────────────────────────────────────
+
+def _close_dates(result):
+    return [c["date"] for c in result["closes"]]
+
+
+def test_closes_start_one_trading_day_before_the_window_oldest_first(monkeypatch):
+    _setup(monkeypatch, {
+        "2026-11-26": 90.0,
+        "2026-11-27": 100.0,  # 창(11-29~) 바로 앞 거래일
+        "2026-11-30": 110.0,  # 창의 첫 거래일
+        "2026-12-28": 111.0,
+        "2026-12-29": 112.0,
+    })
+    assert svc.get_price_moves("ZZCHECK", now=_KR_NOW)["closes"] == [
+        {"date": "2026-11-27", "close": 100.0},
+        {"date": "2026-11-30", "close": 110.0},
+        {"date": "2026-12-28", "close": 111.0},
+        {"date": "2026-12-29", "close": 112.0},
+    ]
+
+
+def test_closes_start_at_the_first_bar_when_nothing_is_before_the_window(monkeypatch):
+    """새로 상장한 종목 — 창 앞의 거래일이 없다."""
+    _setup(monkeypatch, {"2026-12-21": 100.0, "2026-12-22": 101.0, "2026-12-23": 102.0})
+    assert _close_dates(svc.get_price_moves("ZZCHECK", now=_KR_NOW)) == ["2026-12-21", "2026-12-22", "2026-12-23"]
+
+
+@pytest.mark.parametrize("market,tz", [("KR", _SEOUL), ("US", _NY)])
+def test_today_close_appears_only_after_16_local(monkeypatch, market, tz):
+    _setup(monkeypatch, {"2026-12-28": 100.0, "2026-12-29": 110.0}, market=market)
+    before = svc.get_price_moves("ZZCHECK", now=datetime(2026, 12, 29, 15, 59, tzinfo=tz))
+    after = svc.get_price_moves("ZZCHECK", now=datetime(2026, 12, 29, 16, 0, tzinfo=tz))
+    assert _close_dates(before) == ["2026-12-28"]
+    assert _close_dates(after) == ["2026-12-28", "2026-12-29"]
+
+
+@pytest.mark.parametrize("bad", [None, float("nan"), float("inf"), 0.0])
+def test_unusable_close_is_left_out_of_closes(monkeypatch, bad):
+    _setup(monkeypatch, {"2026-12-21": 100.0, "2026-12-22": bad, "2026-12-23": 101.0})
+    assert _close_dates(svc.get_price_moves("ZZCHECK", now=_KR_NOW)) == ["2026-12-21", "2026-12-23"]
+
+
+def test_every_move_day_is_in_closes(monkeypatch):
+    _setup(monkeypatch, {
+        "2026-11-27": 100.0,
+        "2026-11-29": 110.0,  # 창의 첫날(30일 전)
+        "2026-12-10": 100.0,
+        "2026-12-29": 120.0,  # 마지막 날
+    })
+    result = svc.get_price_moves("ZZCHECK", now=_KR_NOW)
+    assert [m["date"] for m in result["moves"]] == ["2026-12-29", "2026-12-10", "2026-11-29"]
+    assert {m["date"] for m in result["moves"]} <= set(_close_dates(result))
+
+
+def test_no_trading_day_in_the_window_means_no_closes(monkeypatch):
+    """거래가 멈춘 종목 — 창 앞의 하루만으로 선을 그리지 않는다."""
+    _setup(monkeypatch, {"2026-11-26": 100.0, "2026-11-27": 110.0})
+    result = svc.get_price_moves("ZZCHECK", now=_KR_NOW)
+    assert (result["moves"], result["closes"]) == ([], [])
 
 
 # ── 그 무렵 소식 ────────────────────────────────────────────────────────

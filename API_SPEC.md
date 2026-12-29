@@ -1946,7 +1946,7 @@ API 키 레인은 `_API_KEY_USER_ID` 하나를 공유하므로 그 레인 안에
 
 ### `GET /api/report/{ticker}/moves`
 
-최근 30일 동안 크게 움직인 날과 그 무렵 소식. 히스토리 탭용. 붙는 뉴스·공시는 **움직인 원인이 아니라 그 무렵 소식**이다(직전 거래일부터 그날까지 나온 것).
+최근 30일 동안 크게 움직인 날과 그 무렵 소식, 그 기간의 종가. 히스토리 탭용. 붙는 뉴스·공시는 **움직인 원인이 아니라 그 무렵 소식**이다(직전 거래일부터 그날까지 나온 것).
 
 **Auth:** Bearer token 필요
 
@@ -1967,6 +1967,10 @@ API 키 레인은 `_API_KEY_USER_ID` 하나를 공유하므로 그 레인 안에
         { "rcept_no": "20260515000001", "rcept_dt": "2026-05-15", "report_nm": "...", "pblntf_ty": "B", "dart_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20260515000001" }
       ]
     }
+  ],
+  "closes": [
+    { "date": "2026-05-15", "close": 98000.0 },
+    { "date": "2026-05-18", "close": 92000.0 }
   ]
 }
 ```
@@ -1979,6 +1983,9 @@ API 키 레인은 `_API_KEY_USER_ID` 하나를 공유하므로 그 레인 안에
 | `moves[].change_pct` | number | 전 거래일 종가 대비 등락률(%), 소수 둘째 자리 |
 | `moves[].news` | object[] | 저장된 리포트 스냅샷의 뉴스(최신순, 중복 제거). `date`는 시장 현지 날짜, `link`·`publisher`는 없으면 `""`. 없으면 `[]` |
 | `moves[].disclosures` | object[] | DART 공시(접수일 최신순). US는 항상 `[]` |
+| `closes` | object[] | 한 달 종가(과거→현재). 최근 30일의 첫 거래일 **바로 앞 거래일**부터 마지막 끝난 거래일까지이고, `moves[].date`가 모두 들어 있다. 쓸 수 없는 종가는 빠지고, 최근 30일에 거래일이 없으면 `[]` |
+| `closes[].date` | string | 거래일(`moves[].date`와 같은 기준) |
+| `closes[].close` | number | 그날 종가(시장 현지 통화) |
 
 **Response `404`** — 등록되지 않은 종목
 
