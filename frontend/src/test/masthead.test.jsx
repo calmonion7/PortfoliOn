@@ -48,3 +48,13 @@ describe('Masthead 권한별 카테고리 노출', () => {
     expect(screen.queryByText('리서치')).toBeNull()
   })
 })
+
+describe('Masthead 머리 부분 겹침', () => {
+  it('검색 목록이 메뉴 줄 위에 펼쳐지도록 transform 없는 페이드를 쓴다', () => {
+    authMock.mockReturnValue({ menuPermissions: [], role: 'user', loading: false })
+    const { container } = renderMasthead(<Masthead theme="light" setTheme={noop} onLogout={noop} />)
+    const header = container.querySelector('header.masthead')
+    expect(header).toHaveClass('anim-fade')
+    expect(header).not.toHaveClass('anim-fade-up')
+  })
+})

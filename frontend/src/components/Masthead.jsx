@@ -49,7 +49,8 @@ export default function Masthead({ theme, setTheme, onLogout }) {
 
   return (
     <>
-      <header className="masthead anim-fade-up">
+      {/* 검색 목록과 추가 창을 품으므로 .anim-fade-up 을 쓰지 않는다. 끝난 뒤에도 남아 아래 메뉴 줄에 가려진다. */}
+      <header className="masthead anim-fade">
         <div className="masthead-row1">
           <div className="masthead-brand">
             <img src="/favicon.svg" className="masthead-mark" alt="" />
