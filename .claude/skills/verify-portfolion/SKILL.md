@@ -49,6 +49,7 @@ node .claude/skills/verify-portfolion/scripts/<script>.mjs --out "$EVIDENCE_DIR/
 
 | 기능 | 스크립트 |
 |---|---|
+| [earnings-comparison](./features/earnings-comparison.md) | `earnings-comparison.mjs` |
 | [holdings-flow](./features/holdings-flow.md) | `holdings-flow.mjs` |
 | [login-and-move](./features/login-and-move.md) | `dev-check.mjs` |
 | [my-name](./features/my-name.md) | `my-name.mjs` |
