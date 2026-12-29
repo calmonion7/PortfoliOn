@@ -27,7 +27,7 @@ class DailyBarsUnavailable(Exception):
 
 
 def get_price_moves(ticker: str, now: datetime | None = None) -> dict | None:
-    """최근 30일의 움직인 날과 그 무렵 소식(최신순). 모르는 종목이면 None.
+    """최근 30일의 움직인 날과 그 무렵 소식(최신순), 한 달 종가(과거→현재). 모르는 종목이면 None.
 
     now는 시간대가 있는 datetime(기본: 지금)."""
     ticker = ticker.upper()
@@ -38,7 +38,11 @@ def get_price_moves(ticker: str, now: datetime | None = None) -> dict | None:
     tz = _KST if market == "KR" else _ET
     now = (now or datetime.now(timezone.utc)).astimezone(tz)
 
-    moves = _big_moves(_daily_closes(ticker, market, rows[0]["exchange"]), now)
+    closes = _daily_closes(ticker, market, rows[0]["exchange"])
+    if now.hour < _CLOSED_HOUR:
+        closes = [c for c in closes if c[0] < now.date()]
+    since = now.date() - timedelta(days=_WINDOW_DAYS)
+    moves = _big_moves(closes, since)
     news = _stored_news(ticker, market, moves[-1][0]) if moves else []
     disclosures = get_disclosures_between(ticker, moves[-1][0], moves[0][1]) if moves and market == "KR" else []
 
@@ -53,6 +57,7 @@ def get_price_moves(ticker: str, now: datetime | None = None) -> dict | None:
             }
             for prev, day, pct in moves
         ],
+        "closes": [{"date": day.isoformat(), "close": close} for day, close in _month_closes(closes, since)],
     }
 
 
@@ -69,12 +74,14 @@ def _daily_closes(ticker: str, market: str, exchange: str) -> list[tuple[date, f
     return closes
 
 
-def _big_moves(closes: list[tuple[date, float]], now: datetime) -> list[tuple[date, date, float]]:
+def _month_closes(closes: list[tuple[date, float]], since: date) -> list[tuple[date, float]]:
+    """since 이후 종가와 그 바로 앞 거래일 하나(첫날의 등락도 선으로 보이게). since 이후가 없으면 []."""
+    first = next((i for i, (day, _) in enumerate(closes) if day >= since), None)
+    return [] if first is None else closes[max(first - 1, 0):]
+
+
+def _big_moves(closes: list[tuple[date, float]], since: date) -> list[tuple[date, date, float]]:
     """(직전 거래일, 움직인 날, 등락률%) 최신순."""
-    today = now.date()
-    if now.hour < _CLOSED_HOUR:
-        closes = [c for c in closes if c[0] < today]
-    since = today - timedelta(days=_WINDOW_DAYS)
     out = []
     for (prev, prev_close), (day, close) in zip(closes, closes[1:]):
         pct = round((close / prev_close - 1) * 100, 2)
