@@ -199,7 +199,7 @@ backend/
 - 코드가 읽지만 `.env.docker` 목록에 **없는** 키: `TELEGRAM_BOT_TOKEN`·`TELEGRAM_CHAT_ID`(`services/digest_service.py`의 `send_telegram` — 미설정이면 조용히 스킵), `KIS_BASE_URL`(기본값 있음), `POSTGRES_PASSWORD`(compose용).
 - `.env.docker`에 있지만 백엔드가 **쓰지 않는** 키: `ANTHROPIC_API_KEY`(백엔드에 LLM 호출 없음).
 - 소비 빈도 상위: `FRONTEND_URL`(9) · `DART_API_KEY`(7) · `FRED_API_KEY`(4) · `JWT_SECRET`(3).
-- **읽는 방식이 두 가지**이고 의미가 다르다 — `os.environ["X"]`(없으면 KeyError=fail-fast: `SESSION_SECRET`, `DATABASE_URL`, `JWT_SECRET`, OAuth 시크릿) vs `os.getenv("X", "")`/`os.environ.get`(미설정 시 **휴면**: 키움·KIS·DART·FRED·KOFIA·Cowork fire). 후자는 "키 미설정이 안전 기본값"이라는 설계 — 코드를 먼저 머지해도 무해하다.
+- **읽는 방식이 두 가지**이고 의미가 다르다 — `os.environ["X"]`(없으면 KeyError=fail-fast: `SESSION_SECRET`, `DATABASE_URL`, `JWT_SECRET`, OAuth 시크릿 — 단 OAuth 시작 주소는 먼저 `os.environ.get`으로 보고 없으면 로그인 화면의 안내로 돌려보낸다) vs `os.getenv("X", "")`/`os.environ.get`(미설정 시 **휴면**: 키움·KIS·DART·FRED·KOFIA·Cowork fire). 후자는 "키 미설정이 안전 기본값"이라는 설계 — 코드를 먼저 머지해도 무해하다.
 - 클라이언트 모듈은 env를 **호출 시점에** 읽는다(`_creds()`/`_base_url()` 함수) — 테스트에서 monkeypatch 가능하게 하려는 의도(키움/KIS 클라이언트가 동일 패턴으로 동결).
 
 ### 1.10 백엔드 테스트 스택
