@@ -84,7 +84,7 @@ def _login_checking_hash(stored_password, typed_password):
 def test_login_with_too_long_password_is_401(stored, typed):
     r, issue = _login_checking_hash(stored, typed)
     assert r.status_code == 401
-    assert r.json()["detail"] == "Invalid credentials"
+    assert r.json()["detail"] == "이메일 또는 비밀번호가 맞지 않아요."
     issue.assert_not_called()
 
 
