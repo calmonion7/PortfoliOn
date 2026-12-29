@@ -73,6 +73,7 @@ def test_add_duplicate_ticker_returns_400():
             "competitors": [], "moat": "", "growth_plan": ""
         })
     assert resp.status_code == 400
+    assert resp.json()["detail"] == "이미 담은 종목입니다. (NFLX)"
 
 
 def test_update_stock_updates_holdings_and_preserves_structured_analysis():
