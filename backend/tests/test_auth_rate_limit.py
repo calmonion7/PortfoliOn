@@ -39,8 +39,10 @@ def test_B20_login_429_after_threshold_with_retry_after():
         for _ in range(10):
             r = c.post(_LOGIN_URL, json={"email": "a@b.com", "password": "x"}, headers=headers)
             assert r.status_code == 401
+            assert r.json()["detail"] == "이메일 또는 비밀번호가 맞지 않아요."
         blocked = c.post(_LOGIN_URL, json={"email": "a@b.com", "password": "x"}, headers=headers)
     assert blocked.status_code == 429
+    assert blocked.json()["detail"] == "시도가 너무 많아요. 잠시 뒤 다시 시도해 주세요."
     assert "Retry-After" in blocked.headers
 
 
