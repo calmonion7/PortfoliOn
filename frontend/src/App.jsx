@@ -145,7 +145,7 @@ const hasSignupToken = () => /^#signup=./.test(window.location.hash)
 
 export default function App() {
   const [theme, setTheme] = useTheme()
-  const { session, setSession, authLoading } = useAuthBootstrap()
+  const { session, setSession, authLoading, oauthUnavailable } = useAuthBootstrap()
   // 콜백 착지(/?oauth= 또는 ?error=) 여부를 마운트 시점에 한 번만 고정한다 — index.html
   // 인라인 스크립트와 동일한 판정. authLoading 동안 이 값을 유지해야 코드교환 fetch를
   // 기다리는 창에서 index.html 스플래시가 지워진 자리가 blank로 남지 않는다.
@@ -173,7 +173,7 @@ export default function App() {
       ? <div dangerouslySetInnerHTML={{ __html: SPLASH_HTML }} />
       : null
   }
-  if (isSignupLanding || !session) return <LoginPage />
+  if (isSignupLanding || !session) return <LoginPage oauthUnavailable={oauthUnavailable} />
 
   return (
     <ToastProvider>

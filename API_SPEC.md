@@ -195,6 +195,8 @@ refresh_token을 반드시 이 값으로 덮어써야 한다. 옛 값을 계속 
 
 Google OAuth 로그인 시작. Google 로그인 페이지로 리다이렉트하며, 같은 `state` 값을 쿠키 `oauth_state`에도 심는다(`HttpOnly`, `SameSite=Lax`, `Path=/api/auth/oauth`, `Max-Age=600`, `FRONTEND_URL`이 `https://`면 `Secure`). 콜백과 토큰 교환은 이 쿠키를 가진 같은 브라우저에서 해야 한다.
 
+**설정이 없을 때** — `GOOGLE_CLIENT_ID`와 `GOOGLE_CLIENT_SECRET` 가운데 하나라도 없거나 빈 문자열이면 Google로 보내지 않고 `{FRONTEND_URL}/?error=oauth_unavailable`로 돌려보낸다. 이때 `state`를 만들지 않고 쿠키 `oauth_state`도 심지 않는다.
+
 ---
 
 ### `GET /api/auth/oauth/google/callback`
@@ -210,6 +212,8 @@ Google OAuth 콜백. 처리 후 `?oauth=<code>` 쿼리 파라미터와 함께 �
 ### `GET /api/auth/oauth/github`
 
 GitHub OAuth 로그인 시작. GitHub 로그인 페이지로 리다이렉트하며, 같은 `state` 값을 쿠키 `oauth_state`에도 심는다(`HttpOnly`, `SameSite=Lax`, `Path=/api/auth/oauth`, `Max-Age=600`, `FRONTEND_URL`이 `https://`면 `Secure`). 콜백과 토큰 교환은 이 쿠키를 가진 같은 브라우저에서 해야 한다.
+
+**설정이 없을 때** — `GITHUB_CLIENT_ID`와 `GITHUB_CLIENT_SECRET` 가운데 하나라도 없거나 빈 문자열이면 GitHub로 보내지 않고 `{FRONTEND_URL}/?error=oauth_unavailable`로 돌려보낸다. 이때 `state`를 만들지 않고 쿠키 `oauth_state`도 심지 않는다.
 
 ---
 

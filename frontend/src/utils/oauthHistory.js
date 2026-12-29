@@ -53,3 +53,8 @@ export function returnFromOAuth() {
   if (path === 'go') window.history.go(-delta)
   else window.location.replace('/')
 }
+
+// 제공자에 다녀오지 않고 돌아왔을 때 호출. 되감을 것이 없으므로 기준값만 지운다.
+export function forgetOAuthStart() {
+  sessionStorage.removeItem(KEY)
+}
