@@ -15,6 +15,7 @@ _ACCESS_EXPIRE = timedelta(hours=1)
 _REFRESH_EXPIRE = timedelta(days=30)
 _SIGNUP_EXPIRE = timedelta(minutes=30)
 _SIGNUP_PURPOSE = "signup"
+_PASSWORD_MAX_BYTES = 72  # bcrypt가 받는 한도. 글자 수가 아니라 UTF-8 바이트다.
 
 # 같은 이메일의 기준. 영문 대소문자만 가리지 않는다(COLLATE "C" — 파이썬 str.lower()는 다른 글자도 바꾸므로 쓰지 않는다).
 # 여러 행이면 표기가 똑같은 행, 그다음 먼저 만든 행을 고른다. 파라미터는 (email, email).
@@ -31,7 +32,13 @@ def hash_password(plain: str) -> str:
     return _bcrypt.hashpw(plain.encode(), _bcrypt.gensalt()).decode()
 
 
+def password_too_long(plain: str) -> bool:
+    return len(plain.encode()) > _PASSWORD_MAX_BYTES
+
+
 def verify_password(plain: str, hashed: str) -> bool:
+    if password_too_long(plain):
+        return False
     return _bcrypt.checkpw(plain.encode(), hashed.encode())
 
 
