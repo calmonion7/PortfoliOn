@@ -1936,6 +1936,9 @@ API 키 레인은 `_API_KEY_USER_ID` 하나를 공유하므로 그 레인 안에
     "recommendation": "매수",
     "one_liner": "AI 수혜 + 서비스 성장 지속",
     "ev_ebitda": 21.4,
+    "earnings_history": [
+      { "period": "2024-09", "eps_estimate": 1.6, "eps_actual": 1.64 }
+    ],
     "competitors_data": [
       { "ticker": "AAPL", "name": "Apple Inc.", "price": 227.5, "market_cap": 3450000000000, "ytd_return": 18.2, "is_self": true, "per": 32.1, "pbr": 48.5, "psr": 8.1, "ev_ebitda": 21.4 },
       { "ticker": "MSFT", "name": "Microsoft Corporation", "price": 430.2, "market_cap": 3200000000000, "ytd_return": 15.6, "is_self": false, "per": 34.8, "pbr": 11.2, "psr": 12.3, "ev_ebitda": 24.9 }
@@ -1951,6 +1954,7 @@ API 키 레인은 `_API_KEY_USER_ID` 하나를 공유하므로 그 레인 안에
 | `summary.name` | string | 호출한 사용자의 개인 이름이 있으면 그것, 없으면 공용 이름. `X-API-Key` 호출은 공용 이름 |
 | `summary.shared_name` | string | 늘 공용 이름. 모두가 같은 이름을 보는 화면(랭킹의 리포트 창)이 쓴다 |
 | `summary.ev_ebitda` | number \| null | 해당 종목의 EV/EBITDA 배수. KR·US 모두 yfinance `enterpriseToEbitda` 소스(KR은 task#169부터 채워짐 — 이전엔 항상 `null` 고정, ADR-0024) |
+| `summary.earnings_history` | object[] | 발표를 마친 지난 분기의 EPS 예상·실제(yfinance, 최근 4개 분기) — `{period: "YYYY-MM", eps_estimate: number\|null, eps_actual: number}`. 순서는 보장하지 않는다. KR 종목은 `[]`, 조회 실패·자료 없음도 `[]`. 옛 스냅샷과 과거 백필 스냅샷에는 키가 없다 |
 | `summary.competitors_data` | object[] | 경쟁사 비교 데이터. 자기 종목(`is_self: true`)을 포함해 시가총액 내림차순 정렬 |
 | `summary.competitors_data[].psr` | number \| null | 주가매출비율(additive, task#169). KR=Naver TTM 계산(메인 종목과 동일 로직), US=yfinance `priceToSalesTrailing12Months` |
 | `summary.competitors_data[].ev_ebitda` | number \| null | EV/EBITDA 배수(additive, task#169). KR·US 모두 yfinance `enterpriseToEbitda` (KR은 `.KS`→`.KQ` 순 폴백 조회, 실패 시 `null`) |

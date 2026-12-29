@@ -185,6 +185,9 @@ X-API-Key: {COWORK_API_KEY}
     "buy": 18,
     "hold": 4,
     "sell": 0,
+    "earnings_history": [
+      { "period": "2026-03", "eps_estimate": 6.64, "eps_actual": 7.02 }
+    ],
     "moat": "특허 포트폴리오와 제조 규모의 경제",
     "growth_plan": "GLP-2 파이프라인 확장",
     "risks": "GLP-1 경쟁 심화, 약가 규제 리스크"
@@ -194,6 +197,7 @@ X-API-Key: {COWORK_API_KEY}
 
 > `summary`는 DB에 저장된 스냅샷 전체 데이터입니다. `content`(마크다운) 필드는 없습니다.
 > 최상위에 `enriched_at`(AI 분석 기록 시각, ISO 또는 `null`)이 함께 옵니다.
+> `summary.earnings_history`는 발표를 마친 지난 분기의 EPS 예상·실제(`eps_estimate`는 `null`일 수 있음)입니다. KR 종목과 자료가 없는 종목은 `[]`이고, 옛 스냅샷에는 키가 없습니다.
 > `summary.shared_name`은 공용 종목명입니다. `X-API-Key` 호출에서는 `name`도 공용 종목명입니다.
 
 **Error `404`** — 해당 날짜의 리포트 없음. **`date_str`이 `YYYY-MM-DD`로 파싱되지 않으면 그것도 404**입니다(task#340) — 이전에는 500이었습니다.
