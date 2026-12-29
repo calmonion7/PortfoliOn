@@ -174,8 +174,8 @@ list 60s · dashboard 300s · correlation 300s · sector 300s · macro 300s · q
 `GET /api/auth/oauth/google/callback` (`oauth_google_callback`):
 1. `error` 쿼리가 있으면 `{FRONTEND_URL}/?error=oauth_denied`로 리다이렉트.
 2. `_state_ok` 실패(서명이 틀리거나 쿠키가 없거나 `state`와 다름) → `?error=oauth_failed`. 토큰 교환과 DB에 닿지 않고 쿠키는 지우지 않는다.
-3. `httpx.AsyncClient`로 `POST https://oauth2.googleapis.com/token`(`grant_type=authorization_code`).
-4. **`id_token` 페이로드를 서명 검증 없이 base64url 디코드**해서 `email`/`sub`를 꺼낸다(`_b64.urlsafe_b64decode(payload + "==")`). `id_token`이 없거나 점이 2개 미만이면 `?error=oauth_failed`. — 과거 `jose`의 `at_hash` 검증 오류를 우회하려 도입된 경로.
+3. `httpx.AsyncClient`로 `POST https://oauth2.googleapis.com/token`(`grant_type=authorization_code`). 통신하지 못했거나(`httpx.HTTPError`) 답이 JSON이 아니면(`ValueError`) `?error=oauth_failed`.
+4. **`id_token` 페이로드를 서명 검증 없이 base64url 디코드**해서 `email`/`sub`를 꺼낸다(`_b64.urlsafe_b64decode(payload + "==")`). 답이 객체가 아니거나 `id_token`이 없거나 점이 2개 미만이면, 또는 페이로드를 해석하지 못하거나 `email`/`sub`가 없으면 `?error=oauth_failed`. — 과거 `jose`의 `at_hash` 검증 오류를 우회하려 도입된 경로.
 5. `upsert_oauth_user(email, "google", sub, email_verified=…)`(`id_token`의 `email_verified`가 `true`/`"true"`일 때만 참) → `None`이면 `?error=oauth_failed`, 아니면 `apply_default_permissions` → `issue_tokens`. 한 트랜잭션에서 sub → 이메일 순으로 `FOR UPDATE` 조회한다. 이메일이 확인 안 됐으면 이미 이어진 회원만 돌려주고, 이어지는 계정이 이메일 확인 전인 비밀번호 계정이면 비밀번호와 refresh token을 지우고 `email_verified_at`을 채운다. 새 계정은 확인된 것으로 만든다. 이메일 조회는 영문 대소문자를 가리지 않는다(`lower(… COLLATE "C")`, `auth_service.py`의 `_SAME_EMAIL` — 로그인·가입 확인과 같은 기준. 여러 행이면 표기가 똑같은 행, 그다음 먼저 만든 행). 새 계정의 이메일은 소문자로 저장하고 기존 행의 표기는 바꾸지 않는다.
 6. 토큰을 **직접 URL에 싣지 않는다** — `_store_oauth_tokens(tokens, state)`가 `secrets.token_urlsafe(24)` 코드를 만들어 프로세스 내 dict `_oauth_codes`에 `(tokens, state, now+120초)`로 담고, `{FRONTEND_URL}/?oauth={code}`로 리다이렉트.
 
@@ -196,12 +196,14 @@ list 60s · dashboard 300s · correlation 300s · sector 300s · macro 300s · q
 이메일은 `primary && verified`인 것을 우선하고 없으면 `profile.email`로 폴백. 이후 흐름은 Google과 동일(`upsert_oauth_user(..., "github", str(profile["id"]), email_verified=…)` → 코드 발급 → `/?oauth={code}`). `email_verified`는 primary·verified 목록에서 고른 경우만 참이라, 프로필 이메일 폴백은 이미 이어진 회원의 로그인에만 쓰인다.
 
 실패 경로는 **전부 `?error=...`로 프론트에 되돌린다**(Google 콜백과 동형, B72 해소):
-`error` 쿼리 → `?error=oauth_denied`(state 검증보다 **먼저** 판정) · `_state_ok` 실패 → `?error=oauth_failed` · `access_token` 부재 → `?error=oauth_failed` ·
+`error` 쿼리 → `?error=oauth_denied`(state 검증보다 **먼저** 판정) · `_state_ok` 실패 → `?error=oauth_failed` · `access_token` 부재(답이 객체가 아닌 경우 포함) → `?error=oauth_failed` ·
+토큰 교환·`/user`에서 통신 오류(`httpx.HTTPError`)나 JSON이 아닌 답(`ValueError`) → `?error=oauth_failed` ·
 `/user` 본문이 dict가 아니거나 `id`가 없음 → `?error=oauth_failed` · 이메일 확정 실패 → `?error=oauth_failed`.
+`/user/emails`만 통신 오류이거나 JSON이 아니면 멈추지 않고 목록이 없는 것으로 보아 프로필 이메일로 넘긴다(`email_verified=False`).
 ⚠️ 이전 판은 「Google 콜백과 달리 `error` 쿼리 분기가 없다 — 거부하면 state 검증 단계에서 400이 난다」로 적혀 있었는데
 **지금은 거짓**이다. 판정은 응답 `status_code`가 아니라 **본문 형태**로 한다 — `/user/emails`만 실패하고 프로필
 이메일이 공개된, 이미 이어진 회원은 여전히 로그인해야 하기 때문이다(그 폴백이 위 `next()`의 설계 의도).
-가드: `backend/tests/test_oauth_github_callback_guards.py`.
+가드: `backend/tests/test_oauth_github_callback_guards.py`, 통신·해석 실패는 `backend/tests/test_oauth_provider_failures.py`(두 콜백).
 
 ### 2.4 프론트 쪽 세션 처리
 
