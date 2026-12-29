@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { returnFromOAuth } from '../utils/oauthHistory'
+import { returnFromOAuth, forgetOAuthStart } from '../utils/oauthHistory'
 import { logDiag } from '../utils/diag'
 
 // 유한값만 반올림해 돌려준다. 비유한(undefined·NaN)은 undefined로 남겨 JSON이 키째 떨어뜨리게
@@ -37,6 +37,7 @@ function bootTimings() {
 export default function useAuthBootstrap() {
   const [session, setSession] = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
+  const [oauthUnavailable, setOAuthUnavailable] = useState(false)
 
   useEffect(() => {
     // task#284 진단 — 이 문서가 어떻게 열렸는지(일반 로드/bfcache 복원 후 재요청 등)를
@@ -73,11 +74,28 @@ export default function useAuthBootstrap() {
       if (!localStorage.getItem('access_token')) sessionStorage.setItem('oauth_failed', '1')
     }
 
+    // 되감지 않아 이 문서가 그대로 남으므로 상태로 알린다. 앞선 실패 표시는 지워 안내를 하나만 둔다.
+    const markUnavailable = () => {
+      sessionStorage.removeItem('oauth_failed')
+      setOAuthUnavailable(true)
+    }
+
     const params = new URLSearchParams(window.location.search)
     const oauthCode = params.get('oauth')
     const oauthError = params.get('error')
 
-    // 실패(oauth_failed)만 알린다 — 스스로 취소한 것(oauth_denied)과 그 밖의 값은 알리지 않는다.
+    // 설정이 없어 서버가 제공자로 보내지 않고 돌려보낸 경우(oauth_unavailable)다. 다녀온 적이 없어 되감을
+    // 것이 없고, 되감으면 안내가 있는 이 문서를 떠난다. 다시 눌러도 되지 않는 일이라 까닭을 알린다.
+    if (oauthError === 'oauth_unavailable') {
+      window.history.replaceState({}, '', '/')
+      markUnavailable()
+      forgetOAuthStart()
+      resolveStored()
+      logDiag('boot', { branch: 'unavailable', session: !!localStorage.getItem('access_token') })
+      return
+    }
+
+    // 여기서는 실패(oauth_failed)만 알린다 — 스스로 취소한 것(oauth_denied)과 그 밖의 값은 알리지 않는다.
     // 실패 분기도 성공 분기와 **대칭으로** 되감는다(task#264). IdP 엔트리는 실패했다고
     // 사라지지 않으므로, 되감지 않으면 실패 후 뒤로가기 1회가 구글 화면으로 나간다.
     // resolveStored()를 먼저 두는 이유: returnFromOAuth()의 두 경로(history.go / replace)는
@@ -140,5 +158,8 @@ export default function useAuthBootstrap() {
     if (session) sessionStorage.removeItem('oauth_failed')
   }, [session])
 
-  return { session, setSession, authLoading }
+  // 설정이 없다는 안내도 같다. 이쪽은 이 문서의 상태라 여기서 내린다.
+  if (session && oauthUnavailable) setOAuthUnavailable(false)
+
+  return { session, setSession, authLoading, oauthUnavailable }
 }

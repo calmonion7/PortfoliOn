@@ -129,6 +129,43 @@ def test_cookie_is_secure_only_when_frontend_is_https(client, monkeypatch, provi
     assert bool(cookie["secure"]) is secure
 
 
+def _drop_key(monkeypatch, key, value):
+    """value가 None이면 없는 설정, 빈 문자열이면 .env에 이름만 있는 설정이다."""
+    if value is None:
+        monkeypatch.delenv(key)
+    else:
+        monkeypatch.setenv(key, value)
+
+
+missing_or_empty = pytest.mark.parametrize("value", [None, ""], ids=["missing", "empty"])
+id_or_secret = pytest.mark.parametrize("suffix", ["CLIENT_ID", "CLIENT_SECRET"])
+
+
+@both_providers
+@id_or_secret
+@missing_or_empty
+def test_start_without_settings_returns_to_login_screen(client, monkeypatch, provider, suffix, value):
+    _drop_key(monkeypatch, f"{provider.upper()}_{suffix}", value)
+    resp = client.get(f"/api/auth/oauth/{provider}")
+    assert resp.status_code in (302, 307)
+    assert resp.headers["location"] == f"{FRONTEND}/?error=oauth_unavailable"
+    assert "no-store" in resp.headers["cache-control"]
+    assert "set-cookie" not in resp.headers
+
+
+@pytest.mark.parametrize("unset,provider,host", [
+    ("GITHUB", "google", "accounts.google.com"),
+    ("GOOGLE", "github", "github.com"),
+])
+@missing_or_empty
+def test_start_ignores_the_other_providers_settings(client, monkeypatch, unset, provider, host, value):
+    for suffix in ("CLIENT_ID", "CLIENT_SECRET"):
+        _drop_key(monkeypatch, f"{unset}_{suffix}", value)
+    resp = client.get(f"/api/auth/oauth/{provider}")
+    assert resp.status_code in (302, 307)
+    assert urlsplit(resp.headers["location"]).hostname == host
+
+
 @both_providers
 def test_same_browser_finishes_login(client, idp, upsert, provider):
     state, _ = _start(client, provider)
