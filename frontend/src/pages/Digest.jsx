@@ -7,6 +7,15 @@ import InsiderBadge from '../components/ui/InsiderBadge'
 import useIsMobile from '../hooks/useIsMobile'
 import { SketchEmpty, SketchError } from '../components/sketches'
 
+const EVENT_LABEL = {
+  earnings: '실적발표',
+  dividend: '배당락일',
+  agm: '주주총회',
+  econ: '경제지표',
+  holiday_us: '휴장',
+  holiday_kr: '휴장',
+}
+
 function decodeHtml(str) {
   if (!str) return str
   const txt = document.createElement('textarea')
@@ -186,7 +195,7 @@ export default function Digest() {
                         <div className="muted" style={{ fontSize: 11, marginTop: 1, wordBreak: 'keep-all', overflowWrap: 'break-word' }}>{nameMap[ev.ticker]}</div>
                       )}
                     </div>
-                    <span className="muted" style={{ whiteSpace: 'nowrap' }}>{ev.event_type === 'earnings' ? '실적발표' : '배당락일'}</span>
+                    <span className="muted" style={{ whiteSpace: 'nowrap' }}>{EVENT_LABEL[ev.event_type] ?? '일정'}</span>
                   </div>
                 ))}
               </div>
