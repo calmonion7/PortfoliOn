@@ -266,22 +266,34 @@ async def oauth_google_callback(request: Request):
     code = request.query_params.get("code")
     redirect_uri = os.environ["FRONTEND_URL"] + "/api/auth/oauth/google/callback"
     async with httpx.AsyncClient() as client:
-        token_resp = await client.post(
-            "https://oauth2.googleapis.com/token",
-            data={"code": code, "client_id": os.environ["GOOGLE_CLIENT_ID"],
-                  "client_secret": os.environ["GOOGLE_CLIENT_SECRET"],
-                  "redirect_uri": redirect_uri, "grant_type": "authorization_code"},
-        )
-    token_data = token_resp.json()
-    id_token = token_data.get("id_token", "")
-    if not id_token or id_token.count(".") < 2:
+        try:
+            token_resp = await client.post(
+                "https://oauth2.googleapis.com/token",
+                data={"code": code, "client_id": os.environ["GOOGLE_CLIENT_ID"],
+                      "client_secret": os.environ["GOOGLE_CLIENT_SECRET"],
+                      "redirect_uri": redirect_uri, "grant_type": "authorization_code"},
+            )
+            token_data = token_resp.json()
+        except (httpx.HTTPError, ValueError) as e:
+            # KeyError는 잡지 않는다 — 환경변수 누락이 로그인 실패로 가려진다.
+            logger.warning(f"[OAuth] google 토큰 교환 실패: {type(e).__name__}")
+            frontend = os.environ.get("FRONTEND_URL", "")
+            return _no_cache_redirect(f"{frontend}/?error=oauth_failed")
+    id_token = token_data.get("id_token") if isinstance(token_data, dict) else None
+    if not isinstance(id_token, str) or id_token.count(".") < 2:
         frontend = os.environ.get("FRONTEND_URL", "")
         return _no_cache_redirect(f"{frontend}/?error=oauth_failed")
     import base64 as _b64, json as _json
     _payload = id_token.split(".")[1] + "=="
-    userinfo = _json.loads(_b64.urlsafe_b64decode(_payload))
+    try:
+        userinfo = _json.loads(_b64.urlsafe_b64decode(_payload))
+        email, sub = userinfo["email"], userinfo["sub"]
+    except (ValueError, KeyError, TypeError) as e:
+        logger.warning(f"[OAuth] google id_token 해석 실패: {type(e).__name__}")
+        frontend = os.environ.get("FRONTEND_URL", "")
+        return _no_cache_redirect(f"{frontend}/?error=oauth_failed")
     user = auth_service.upsert_oauth_user(
-        userinfo["email"], "google", userinfo["sub"],
+        email, "google", sub,
         email_verified=userinfo.get("email_verified") in (True, "true"),
     )
     if user is None:
