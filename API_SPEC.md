@@ -2233,6 +2233,39 @@ Cowork가 추출한 수주잔고 수치를 저장. `source`가 `'pending'`/`'llm
 
 ---
 
+### `GET /api/report/{ticker}/earnings-comparison`
+
+발표를 마친 최근 4개 분기의 시장 예상과 실제 실적 비교(최신 분기 먼저). 쌓아 둔 `snapshots`만 읽고 요청경로 라이브 호출은 0.
+
+**Auth:** Bearer token 필요
+
+**Response `200`**
+```json
+{
+  "quarters": [
+    {
+      "period": "2026-09",
+      "metrics": [
+        { "key": "revenue", "estimate": 79000000000000, "actual": 80000000000000, "diff": 1000000000000, "diff_pct": 1.27 },
+        { "key": "operating_income", "estimate": null, "actual": 11000000000000, "diff": null, "diff_pct": null }
+      ]
+    }
+  ]
+}
+```
+
+| 필드 (`quarters[].metrics[]`) | 타입 | 설명 |
+|------|------|------|
+| `key` | string | KR: `revenue`·`operating_income`(원) / US: `eps`(주당순이익) |
+| `estimate` | number\|null | 시장 예상. KR은 지난 스냅샷에 남은 예상 행(`is_consensus: true`)의 마지막 값, US는 `earnings_history`의 `eps_estimate` |
+| `actual` | number\|null | 실제 값. US는 예상과 같은 소스의 `eps_actual`이라 `financials[].eps`와 다를 수 있다 |
+| `diff` | number\|null | `actual - estimate`. 한쪽이 없으면 null |
+| `diff_pct` | number\|null | 예상 대비 차이(%). `estimate`가 0 이하이거나 한쪽이 없으면 null |
+
+> 실제 값이 하나도 없는 분기(미발표)는 빠진다. 스냅샷이 없거나 견줄 분기가 없으면 `quarters: []`.
+
+---
+
 ## Consensus (컨센서스)
 
 ### `GET /api/consensus/batch/progress`
