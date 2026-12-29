@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 import os
-from datetime import timedelta
+from datetime import date, timedelta
 
 import requests
 
@@ -151,6 +151,23 @@ def get_disclosures(ticker: str, limit: int = 20) -> list[dict]:
     for r in rows:
         d = dict(r)
         d["rcept_dt"] = str(d["rcept_dt"]) if d.get("rcept_dt") is not None else None
+        d["dart_url"] = _DART_VIEWER.format(rcept_no=d["rcept_no"])
+        out.append(d)
+    return out
+
+
+def get_disclosures_between(ticker: str, start: date, end: date) -> list[dict]:
+    """접수일이 [start, end]인 저장된 공시 전부(최신순). 건수 상한이 없다."""
+    rows = query(
+        "SELECT rcept_no, rcept_dt, report_nm, pblntf_ty "
+        "FROM stock_disclosures WHERE ticker = %s AND rcept_dt BETWEEN %s AND %s "
+        "ORDER BY rcept_dt DESC, rcept_no DESC",
+        (ticker.upper(), start, end),
+    )
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["rcept_dt"] = str(d["rcept_dt"])
         d["dart_url"] = _DART_VIEWER.format(rcept_no=d["rcept_no"])
         out.append(d)
     return out
