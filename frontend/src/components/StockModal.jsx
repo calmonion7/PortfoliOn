@@ -57,9 +57,15 @@ export default function StockModal({ stock, onSave, onClose, mode = 'holding', p
 
   const handleSubmit = async (e) => {
     e.preventDefault()
-    const ticker = form.market === 'KR'
-      ? form.ticker.trim().replace(/\D/g, '').padStart(6, '0')
-      : form.ticker.trim().toUpperCase()
+    let ticker = form.ticker.trim().toUpperCase()
+    if (form.market === 'KR') {
+      if (/^\d+$/.test(ticker)) ticker = ticker.padStart(6, '0')
+      // 수정 창은 코드를 바꿀 수 없으므로 모양으로 막지 않는다
+      if (!isEdit && !/^\d[0-9A-Z]{5}$/.test(ticker)) {
+        setSaveError('국내 종목코드는 숫자로 시작하는 6자리로 적어 주세요 (예: 005930, 0126Z0)')
+        return
+      }
+    }
     // 일반 사용자: 숨겨진 필드는 기존 값 유지 (없으면 빈 값)
     // moat/growth_plan(구조화 분석)은 모달에서 편집하지 않으며 서버가 기존 값을 보존한다.
     const competitors = isAdmin

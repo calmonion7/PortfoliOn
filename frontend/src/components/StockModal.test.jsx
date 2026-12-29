@@ -64,3 +64,41 @@ describe('StockModal 수정 창의 회사명', () => {
     expect((await save(onSave)).name).toBe('검색 이름')
   })
 })
+
+describe('StockModal 국내 종목코드', () => {
+  beforeEach(() => { auth.role = 'user' })
+
+  const GUIDE = '국내 종목코드는 숫자로 시작하는 6자리로 적어 주세요 (예: 005930, 0126Z0)'
+  const field = (label) => screen.getByText(label).parentElement.querySelector('input, select')
+  const addWith = (ticker, onSave) =>
+    render(<StockModal mode="watchlist" prefill={{ ticker, name: '검색 이름', market: 'KR' }} onSave={onSave} onClose={() => {}} />)
+
+  it.each([['0126Z0', '0126Z0'], ['005930', '005930'], ['5930', '005930']])('추가 창에서 %s 는 %s 로 저장한다', async (typed, saved) => {
+    const onSave = vi.fn()
+    addWith(typed, onSave)
+    expect((await save(onSave)).ticker).toBe(saved)
+  })
+
+  it('직접 적은 소문자 코드는 대문자로 저장한다', async () => {
+    const onSave = vi.fn()
+    render(<StockModal mode="watchlist" onSave={onSave} onClose={() => {}} />)
+    fireEvent.change(field('시장'), { target: { value: 'KR' } })
+    fireEvent.change(field('종목코드'), { target: { value: '0126z0' } })
+    expect((await save(onSave)).ticker).toBe('0126Z0')
+  })
+
+  it.each(['12AB', 'A00593'])('추가 창에서 %s 는 저장하지 않고 올바른 모양을 알려 준다', (typed) => {
+    const onSave = vi.fn()
+    addWith(typed, onSave)
+    fireEvent.click(screen.getByText('저장'))
+    expect(screen.getByText(GUIDE)).toBeInTheDocument()
+    expect(onSave).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: '저장' })).toBeEnabled()
+  })
+
+  it.each(['0126Z0', 'ZZCHECK'])('수정 창은 %s 를 그대로 저장한다', async (ticker) => {
+    const onSave = vi.fn()
+    render(<StockModal stock={{ ...STOCK, ticker, market: 'KR', exchange: 'KS' }} onSave={onSave} onClose={() => {}} />)
+    expect((await save(onSave)).ticker).toBe(ticker)
+  })
+})
