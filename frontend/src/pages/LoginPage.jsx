@@ -24,6 +24,10 @@ const COPY = {
   },
 }
 
+// 소셜 로그인 실패 표시(useAuthBootstrap이 남긴다). 읽기만 하고 지우지 않는다 — 콜백 문서도 되감기로
+// 떠나기 전에 이 화면을 잠깐 그려서, 읽을 때 지우면 정작 도착한 화면에 안내가 없다.
+const readOAuthFailed = () => sessionStorage.getItem('oauth_failed') === '1'
+
 export default function LoginPage() {
   const isMobile = useIsMobile()
   // 확인 메일의 링크(/#signup=<토큰>)로 열렸으면 비밀번호 정하기 화면이다. 토큰은 여기 한 번만 읽는다.
@@ -33,6 +37,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
+  const [oauthFailed, setOAuthFailed] = useState(readOAuthFailed)
   // OAuth로 떠나는 순간부터 콜백 문서와 픽셀 동일한 스플래시를 보여준다(task#285 S4) —
   // bfcache가 복원하는 건 '떠나기 직전 DOM'이라 이 상태가 그대로 되살아난다.
   const [leaving, setLeaving] = useState(false)
@@ -48,13 +53,20 @@ export default function LoginPage() {
   // 로그인 폼이 한 프레임 다시 보인다(원래 버그 재발, 레이스 방지를 위해 토큰 유무로만 가른다).
   useEffect(() => {
     const onPageShow = () => {
-      if (!localStorage.getItem('access_token')) setLeaving(false)
+      if (!localStorage.getItem('access_token')) {
+        setLeaving(false)
+        // 복원된 화면의 상태는 떠나기 전 값이다 — 그사이 남은 실패 표시를 다시 읽는다.
+        setOAuthFailed(readOAuthFailed())
+      }
     }
     window.addEventListener('pageshow', onPageShow)
     return () => window.removeEventListener('pageshow', onPageShow)
   }, [])
 
   const switchMode = (m) => { setMode(m); setError(null) }
+
+  // 실패 안내는 다음 로그인 시도까지 남는다. 다른 길로 로그인되면 useAuthBootstrap이 표시를 지운다.
+  const clearOAuthFailed = () => { sessionStorage.removeItem('oauth_failed'); setOAuthFailed(false) }
 
   const enterApp = ({ access_token, refresh_token }) => {
     localStorage.setItem('access_token', access_token)
@@ -65,6 +77,7 @@ export default function LoginPage() {
 
   const doLogin = async (e) => {
     e.preventDefault()
+    clearOAuthFailed()
     setLoading(true); setError(null)
     try {
       const res = await fetch(`${API}/api/auth/login`, {
@@ -97,6 +110,7 @@ export default function LoginPage() {
   // 지울 수 없으므로, 로그인 성공 랜딩에서 returnFromOAuth()가 되감아 그것들을 앞으로 밀어낸다.
   // replace로 떠나면 착지점이 IdP 엔트리가 되어 되감기가 성립하지 않는다.
   const startOAuth = (provider) => {
+    clearOAuthFailed()
     // flushSync로 스플래시를 동기 페인트한 뒤에 떠난다 — 그래야 bfcache 복원 프레임이
     // 로그인 폼이 아니라 스플래시다(task#285 S4, 설계 근거는 위 leaving 상태 주석).
     flushSync(() => setLeaving(true))
@@ -127,6 +141,12 @@ export default function LoginPage() {
     </div>
   )
 
+  const oauthNotice = oauthFailed && !isConfirm && (
+    <p role="alert" style={{color:'var(--color-error)', fontSize:13, lineHeight:1.5, margin:'0 0 20px', wordBreak:'keep-all'}}>
+      로그인하지 못했어요. 다시 시도해 주세요. 계속 안 되면 이메일이 확인된 계정인지 봐 주세요.
+    </p>
+  )
+
   if (isMobile) return (
     <div className="m-login">
       <div className="brand-big">
@@ -138,6 +158,7 @@ export default function LoginPage() {
       </div>
       <h1>{isConfirm ? copy.title : <>당신의 자산을<br/>한 화면에서.</>}</h1>
       <p className="lead">{isLogin ? '보유 종목, 시장 지표, 구루 동향까지 — 흩어진 데이터를 한 곳에서.' : copy.lead}</p>
+      {oauthNotice}
       {isSignup ? sso : <form onSubmit={onSubmit}>
         {isLogin && <div className="field">
           <label htmlFor="m-login-email" className="sr-only">이메일</label>
@@ -195,6 +216,7 @@ export default function LoginPage() {
       <div className="login-form">
         <h2>{copy.title}</h2>
         <p className="lead">{copy.lead}</p>
+        {oauthNotice}
         {isSignup ? sso : <form onSubmit={onSubmit}>
           {isLogin && <div className="field">
             <label>이메일</label>

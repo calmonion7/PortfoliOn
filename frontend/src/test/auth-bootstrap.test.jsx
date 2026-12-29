@@ -6,7 +6,7 @@
 //
 // 이 파일이 존재할 수 있는 이유가 곧 훅 추출의 이유다: 이 코드베이스는 테스트에서 App을
 // import하지 않는 관례라(#245 회고) 분기가 App 안에 있는 동안은 단위테스트가 닿지 못했다.
-import { renderHook, waitFor } from '@testing-library/react'
+import { renderHook, waitFor, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 import useAuthBootstrap from '../hooks/useAuthBootstrap'
@@ -26,6 +26,7 @@ const atUrl = (search) => {
 
 beforeEach(() => {
   localStorage.clear()
+  sessionStorage.clear()
   clearDiag()
   vi.spyOn(window.history, 'replaceState').mockImplementation(() => {})
   // vi.mock 팩토리가 만든 vi.fn()은 restoreAllMocks 대상이 아니라 호출이 **누적**된다.
@@ -37,6 +38,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   localStorage.clear()
+  sessionStorage.clear()
 })
 
 const settled = async (result) => {
@@ -302,5 +304,82 @@ describe('useAuthBootstrap — doc 로그가 OAuth 인가코드를 원문 기록
     await settled(result)
     const serialized = JSON.stringify(readDiag())
     expect(serialized).not.toContain('SECRETCODE123')
+  })
+})
+
+// ── 소셜 로그인 실패 안내 — 실패를 받은 문서는 곧 되감기거나 교체되므로, 도착할 로그인 화면이
+// 읽을 표시를 sessionStorage에 남긴다. 토큰이 있으면(뒤로가기로 콜백이 재실행된 경우) 남기지 않는다.
+describe('useAuthBootstrap — 로그인되지 않은 실패만 안내 표시를 남긴다', () => {
+  const mark = () => sessionStorage.getItem('oauth_failed')
+  const badCode = () => vi.fn().mockResolvedValue({ ok: false, status: 400 })
+  const offline = () => vi.fn().mockRejectedValue(new Error('offline'))
+
+  const FAILURES = [
+    ['?error=oauth_failed', '?error=oauth_failed', null],
+    ['코드 교환 400', '?oauth=used-code', badCode],
+    ['코드 교환 네트워크 실패', '?oauth=code', offline],
+  ]
+
+  it.each(FAILURES)('%s + 토큰 없음 → 표시가 있고, 되감기가 불린 시점에 이미 있다', async (_, search, fetchStub) => {
+    let atReturn
+    returnFromOAuth.mockImplementationOnce(() => { atReturn = mark() })
+    atUrl(search)
+    if (fetchStub) vi.stubGlobal('fetch', fetchStub())
+    const { result } = renderHook(() => useAuthBootstrap())
+    await settled(result)
+    await waitFor(() => expect(returnFromOAuth).toHaveBeenCalledTimes(1))
+    expect(atReturn).toBe('1')
+    expect(mark()).toBe('1')
+  })
+
+  it.each(FAILURES)('%s + 토큰 있음 → 표시 없음', async (_, search, fetchStub) => {
+    localStorage.setItem('access_token', 'live')
+    atUrl(search)
+    if (fetchStub) vi.stubGlobal('fetch', fetchStub())
+    const { result } = renderHook(() => useAuthBootstrap())
+    await settled(result)
+    await waitFor(() => expect(returnFromOAuth).toHaveBeenCalledTimes(1))
+    expect(mark()).toBeNull()
+  })
+
+  it.each(['?error=oauth_denied', '?error=other', ''])('%j + 토큰 없음 → 표시 없음', async (search) => {
+    atUrl(search)
+    const { result } = renderHook(() => useAuthBootstrap())
+    await settled(result)
+    expect(mark()).toBeNull()
+  })
+
+  it('정상 ?oauth= 성공 → 표시 없음', async () => {
+    atUrl('?oauth=fresh')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true, json: async () => ({ access_token: 'a', refresh_token: 'r' }),
+    }))
+    const { result } = renderHook(() => useAuthBootstrap())
+    await settled(result)
+    await waitFor(() => expect(returnFromOAuth).toHaveBeenCalledTimes(1))
+    expect(mark()).toBeNull()
+  })
+})
+
+// 표시는 로그인되지 않은 동안만 뜻이 있다 — 세션이 어느 길로 생기든 지워져야 한다.
+describe('useAuthBootstrap — 로그인되면 실패 표시를 지운다', () => {
+  const mark = () => sessionStorage.getItem('oauth_failed')
+  beforeEach(() => { sessionStorage.setItem('oauth_failed', '1') })
+
+  it('저장 토큰으로 열리면 지운다', async () => {
+    localStorage.setItem('access_token', 'live')
+    atUrl('')
+    const { result } = renderHook(() => useAuthBootstrap())
+    await settled(result)
+    expect(mark()).toBeNull()
+  })
+
+  it('토큰 없이 열리면 남고, 그 뒤 세션이 생기면(복원 뒤 뒤집힘) 지운다', async () => {
+    atUrl('')
+    const { result } = renderHook(() => useAuthBootstrap())
+    await settled(result)
+    expect(mark()).toBe('1')
+    act(() => result.current.setSession({ access_token: 'live' }))
+    expect(mark()).toBeNull()
   })
 })
