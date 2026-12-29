@@ -23,7 +23,7 @@ client = TestClient(app, follow_redirects=False)
 @pytest.fixture(autouse=True)
 def _oauth_env(monkeypatch):
     monkeypatch.setenv("FRONTEND_URL", FRONTEND)
-    for key in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "SESSION_SECRET"):
+    for key in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "SESSION_SECRET"):
         monkeypatch.setenv(key, "x")
 
 
@@ -36,10 +36,11 @@ def upsert():
 
 
 class _FakeProvider:
-    """httpx.AsyncClient 대역 — 토큰 교환에서 정해 둔 예외를 던지거나 진짜 httpx.Response를 준다."""
+    """httpx.AsyncClient 대역 — 요청마다 정해 둔 예외를 던지거나 진짜 httpx.Response를 준다."""
 
-    def __init__(self, token):
-        self.token = token
+    def __init__(self, token, profile=None, emails=None):
+        self.token, self.profile, self.emails = token, profile, emails
+        self.gets = []
 
     async def __aenter__(self):
         return self
@@ -48,9 +49,17 @@ class _FakeProvider:
         return False
 
     async def post(self, url, **_k):
-        if isinstance(self.token, Exception):
-            raise self.token
-        return self.token
+        return self._answer(self.token)
+
+    async def get(self, url, **_k):
+        self.gets.append(url)
+        return self._answer(self.emails if url.endswith("/user/emails") else self.profile)
+
+    @staticmethod
+    def _answer(answer):
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
 
 def _callback(provider, fake):
@@ -150,3 +159,115 @@ def test_google_account_save_failure_is_not_a_login_failure(upsert, error):
     upsert.side_effect = error
     with pytest.raises(type(error)):
         _google(_id_token({"email": "a@b.com", "sub": "g-1"}))
+
+
+# --- 깃허브 ---
+
+_GH_TOKEN = httpx.Response(200, json={"access_token": "gh-token"})
+_GH_PROFILE = httpx.Response(200, json={"id": 7, "email": "public@b.com"})
+_GH_PROFILE_WITHOUT_EMAIL = httpx.Response(200, json={"id": 7, "email": None})
+_GH_EMAILS = httpx.Response(200, json=[{"email": "a@b.com", "primary": True, "verified": True}])
+
+
+def _github(token=_GH_TOKEN, profile=_GH_PROFILE, emails=_GH_EMAILS):
+    """콜백을 태우고 (응답, 제공자 대역)을 준다."""
+    fake = _FakeProvider(token, profile, emails)
+    return _callback("github", fake), fake
+
+
+def _assert_logged_without_answers(caplog, reason=""):
+    [(level, message)] = _logged(caplog)
+    assert level == "WARNING"
+    assert "[OAuth] github" in message and reason in message
+    for kept_out in ("one-time-code", "gh-token", "secret-body", "@b.com"):
+        assert kept_out not in message
+
+
+def test_github_readable_answers_log_in(upsert, caplog):
+    """대조군 — 같은 대역으로 성공하는 길이 있어야 아래 실패들이 뜻을 가진다."""
+    resp, _ = _github()
+    assert resp.headers["location"].startswith(f"{FRONTEND}/?oauth=")
+    upsert.assert_called_once_with("a@b.com", "github", "7", email_verified=True)
+    assert _logged(caplog) == []
+
+
+@disconnected
+def test_github_disconnected_token_exchange_goes_back_to_login(upsert, caplog, error):
+    resp, fake = _github(token=error)
+    _assert_back_to_login(resp, upsert)
+    assert fake.gets == []
+    _assert_logged_without_answers(caplog, type(error).__name__)
+
+
+@unreadable
+def test_github_unreadable_token_answer_goes_back_to_login(upsert, caplog, body):
+    resp, fake = _github(token=body)
+    _assert_back_to_login(resp, upsert)
+    assert fake.gets == []
+    _assert_logged_without_answers(caplog)
+
+
+@not_an_object
+def test_github_token_answer_that_is_not_an_object_goes_back_to_login(upsert, text):
+    resp, fake = _github(token=httpx.Response(200, text=text))
+    _assert_back_to_login(resp, upsert)
+    assert fake.gets == []
+
+
+@disconnected
+def test_github_disconnected_profile_goes_back_to_login(upsert, caplog, error):
+    resp, _ = _github(profile=error)
+    _assert_back_to_login(resp, upsert)
+    _assert_logged_without_answers(caplog, type(error).__name__)
+
+
+@unreadable
+def test_github_unreadable_profile_goes_back_to_login(upsert, caplog, body):
+    resp, _ = _github(profile=body)
+    _assert_back_to_login(resp, upsert)
+    _assert_logged_without_answers(caplog)
+
+
+# 이메일 목록만 받지 못하면 로그인은 이어 간다. 확인된 이메일이 아니라고 넘기므로,
+# 이미 이어진 회원만 들어오고 새로 잇거나 만들지 않는다(그 규칙은 test_oauth_account_link.py).
+no_email_list = pytest.mark.parametrize(
+    "emails",
+    [httpx.ConnectTimeout("t"), httpx.ReadTimeout("t"), httpx.ReadError("t"),
+     httpx.Response(502, text="<html>secret-body"), httpx.Response(200, text="")],
+    ids=["ConnectTimeout", "ReadTimeout", "ReadError", "html", "빈 본문"],
+)
+
+
+@no_email_list
+def test_github_without_email_list_lets_linked_member_in(upsert, caplog, emails):
+    resp, _ = _github(emails=emails)
+    assert resp.headers["location"].startswith(f"{FRONTEND}/?oauth=")
+    upsert.assert_called_once_with("public@b.com", "github", "7", email_verified=False)
+    _assert_logged_without_answers(caplog, type(emails).__name__ if isinstance(emails, Exception) else "")
+
+
+@no_email_list
+def test_github_without_email_list_turns_away_unlinked_visitor(upsert, emails):
+    upsert.return_value = None
+    resp, _ = _github(emails=emails)
+    assert resp.headers["location"] == f"{FRONTEND}/?error=oauth_failed"
+    upsert.assert_called_once_with("public@b.com", "github", "7", email_verified=False)
+
+
+@no_email_list
+def test_github_without_any_email_goes_back_to_login(upsert, emails):
+    resp, _ = _github(profile=_GH_PROFILE_WITHOUT_EMAIL, emails=emails)
+    _assert_back_to_login(resp, upsert)
+
+
+def test_github_missing_setting_is_not_a_login_failure(upsert, monkeypatch):
+    monkeypatch.delenv("GITHUB_CLIENT_SECRET")
+    with pytest.raises(KeyError, match="GITHUB_CLIENT_SECRET"):
+        _github()
+
+
+@pytest.mark.parametrize("error", [ValueError("db"), KeyError("db"), TypeError("db")], ids=lambda e: type(e).__name__)
+def test_github_account_save_failure_is_not_a_login_failure(upsert, error):
+    upsert.side_effect = error
+    with pytest.raises(type(error)):
+        _github()
