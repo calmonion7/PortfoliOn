@@ -31,9 +31,9 @@ RESPONSES = {
          "enriched_at": "2026-01-02T00:00:00", "analyst_target": False},
     ],
     "/api/report/list": {"stocks": {
-        "ZZCHECK": {"dates": ["2026-01-02", "2026-01-01"], "category": "holdings", "market": "US",
+        "ZZCHECK": {"name": MEMO, "dates": ["2026-01-02", "2026-01-01"], "category": "holdings", "market": "US",
                     "exchange": MEMO, "summary": {"name": MEMO}, "pinned": True},
-        "ZZOTHER": {"dates": [], "category": "watchlist", "market": "KR", "exchange": "", "summary": None},
+        "ZZOTHER": {"name": MEMO, "dates": [], "category": "watchlist", "market": "KR", "exchange": "", "summary": None},
     }, "last_scheduled_date": {"US": "2026-01-02"}},
     "/api/report/ZZCHECK/2026-01-02": {
         "ticker": "ZZCHECK", "date": "2026-01-02", "enriched_at": None,
