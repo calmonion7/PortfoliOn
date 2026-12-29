@@ -54,7 +54,7 @@ mapped: 2026-10-10
 | `lxml` | `>=4.9.0` | 이미지에만 존재 — 위 제약대로 **코드는 의존하지 않는다** |
 | `httpx` | `>=0.25.0` | **OAuth 토큰 교환 전용** — `backend/routers/auth.py`의 `oauth_google_callback`/`oauth_github_callback`이 `httpx.AsyncClient`를 쓰는 유일한 소비처 |
 | `pytest` | `>=7.4.0` | 테스트 |
-| `exchange_calendars` | `>=4.5` | `import exchange_calendars as xcals` 소비처 2곳 — `backend/routers/calendar.py`(휴장일 이벤트) · **`backend/services/market_session.py`**(배치 `skip_holidays`의 거래소 영업일 판정, §1.8) |
+| `exchange_calendars` | `>=4.5` | `import exchange_calendars as xcals` 소비처는 **`backend/services/market_session.py`** 한 곳 — 배치 `skip_holidays`의 거래소 영업일 판정(§1.8), `backend/routers/calendar.py`(휴장일 이벤트)는 그 `get_calendar`를 거친다 |
 | `psycopg2-binary` | `>=2.9.0` | `services/db.py`의 `ThreadedConnectionPool`·`RealDictCursor`·`execute_batch` |
 | `authlib` | `>=1.3.0` | ⚠️ **선언만 되어 있고 임포트 0건** — OAuth는 `httpx` + 수동 state HMAC으로 직접 구현돼 있다(`routers/auth.py`의 `_make_state`/`_verify_state`) |
 | `python-jose[cryptography]` | `>=3.3.0` | JWT — `backend/auth.py`, `services/auth_service.py`, `middleware/event_tracker.py` |

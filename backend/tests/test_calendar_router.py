@@ -75,7 +75,7 @@ def test_calendar_empty_for_ticker_with_no_data(tmp_path):
     )
     with patch("routers.calendar.storage.get_full_portfolio", return_value=SAMPLE_PORTFOLIO), \
          patch("routers.calendar.yf.Ticker", side_effect=_mock_ticker), \
-         patch("routers.calendar.xcals.get_calendar", return_value=mock_cal), \
+         patch("routers.calendar.market_session.get_calendar", return_value=mock_cal), \
          patch("routers.calendar.query", return_value=[]), \
          patch("routers.calendar.execute", return_value=1):
         resp = client.get("/api/calendar?month=2026-07")
@@ -113,7 +113,7 @@ def test_stale_cache_is_regenerated(tmp_path):
     mock_cal.sessions_in_range.return_value = pd.DatetimeIndex([])
     mock_execute = MagicMock(return_value=1)
     with patch("routers.calendar.storage.get_full_portfolio", return_value={"stocks": [], "watchlist": []}), \
-         patch("routers.calendar.xcals.get_calendar", return_value=mock_cal), \
+         patch("routers.calendar.market_session.get_calendar", return_value=mock_cal), \
          patch("routers.calendar.query", return_value=[]), \
          patch("routers.calendar.execute", mock_execute):
         resp = client.get("/api/calendar?month=2026-05")
@@ -134,7 +134,7 @@ def test_calendar_includes_nyse_holiday(tmp_path):
     mock_cal.sessions_in_range.return_value = pd.DatetimeIndex([])  # no sessions → all weekdays are holidays
     # Only one weekday in range: 2026-05-25 is a Monday (Memorial Day)
     with patch("routers.calendar.storage.get_full_portfolio", return_value={"stocks": [], "watchlist": []}), \
-         patch("routers.calendar.xcals.get_calendar", return_value=mock_cal), \
+         patch("routers.calendar.market_session.get_calendar", return_value=mock_cal), \
          patch("routers.calendar.query", return_value=[]), \
          patch("routers.calendar.execute", return_value=1):
         resp = client.get("/api/calendar?month=2026-05")
@@ -153,7 +153,7 @@ def test_calendar_includes_krx_holiday(tmp_path):
     mock_cal = MagicMock()
     mock_cal.sessions_in_range.return_value = pd.DatetimeIndex([])
     with patch("routers.calendar.storage.get_full_portfolio", return_value={"stocks": [], "watchlist": []}), \
-         patch("routers.calendar.xcals.get_calendar", return_value=mock_cal), \
+         patch("routers.calendar.market_session.get_calendar", return_value=mock_cal), \
          patch("routers.calendar.query", return_value=[]), \
          patch("routers.calendar.execute", return_value=1):
         resp = client.get("/api/calendar?month=2026-05")
@@ -168,7 +168,13 @@ def test_calendar_includes_krx_holiday(tmp_path):
 
 # --- eco runnable checks: S1 ex-date parse + S2 FRED parse ---
 
-from routers.calendar import _collect_dividend, _get_econ_events, _FOMC_DATES
+from routers.calendar import _collect_dividend, _get_econ_events, _get_holidays, _FOMC_DATES
+
+
+def test_holidays_from_real_calendars_include_christmas():
+    events = _get_holidays(date(2026, 12, 1), date(2026, 12, 31))
+    christmas = {e["type"] for e in events if e["date"] == "2026-12-25"}
+    assert christmas == {"holiday_kr", "holiday_us"}
 
 
 def _run_collect_dividend(cal, month_start, month_end):
