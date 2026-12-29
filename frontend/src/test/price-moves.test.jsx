@@ -17,6 +17,9 @@ const LOADING = '움직인 날 찾는 중…'
 const FAILED = '움직인 날을 불러오지 못했습니다.'
 const ZERO = '최근 한 달 동안 하루 5% 이상 움직인 날이 없습니다.'
 const NO_NEWS = '모아 둔 소식이 없습니다.'
+// 그림 위의 설명. jsdom 은 recharts 를 그리지 않으므로 그림이 있는지는 이 글로 본다.
+const CAPTION = '한 달 종가 · 점은 크게 움직인 날'
+const CAPTION_ZERO = '한 달 종가'
 
 const news = (n, over = {}) => ({ title: `가상 뉴스 ${n}`, link: `https://news.example/${n}`, publisher: '가상일보', date: '2026-12-18', ...over })
 const disclosure = (n) => ({
@@ -24,7 +27,8 @@ const disclosure = (n) => ({
   dart_url: `https://dart.example/${n}`,
 })
 const move = (over = {}) => ({ date: '2026-12-18', change_pct: 6.2, news: [], disclosures: [], ...over })
-const body = (moves) => ({ data: { threshold_pct: 5.0, moves } })
+const CLOSES = [{ date: '2026-12-17', close: 100 }, { date: '2026-12-18', close: 106.2 }]
+const body = (moves, closes = CLOSES) => ({ data: { threshold_pct: 5.0, moves, closes } })
 const range = (n, make) => Array.from({ length: n }, (_, i) => make(i + 1))
 
 function deferred() {
@@ -86,8 +90,45 @@ describe('PriceMovesSection — 네 상태', () => {
     ]))
     expectOnly(null)
     expect(screen.getAllByText(/^12\.\d\d$/).map(e => e.textContent)).toEqual(['12.18', '12.04'])
-    expect(screen.getByText('+6.2%').style.color).toBe('var(--up)')
-    expect(screen.getByText('-5.4%').style.color).toBe('var(--down)')
+    expect(screen.getByText('▲ 6.2%')).toHaveClass('badge--up')
+    expect(screen.getByText('▼ 5.4%')).toHaveClass('badge--down')
+  })
+})
+
+describe('PriceMovesSection — 한 달 주가 그림', () => {
+  const noCaption = () => expect(screen.queryByText(/^한 달 종가/)).toBeNull()
+
+  it('종가가 2개 이상이면 목록 위에 그림이 있다', async () => {
+    await renderWith(body([move()]))
+    const caption = screen.getByText(CAPTION)
+    expect(caption.compareDocumentPosition(screen.getByText('12.18')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('움직인 날이 없어도 그림은 있고, 점 이야기는 하지 않는다', async () => {
+    await renderWith(body([]))
+    const caption = screen.getByText(CAPTION_ZERO)
+    expect(caption.compareDocumentPosition(screen.getByText(ZERO)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByText(CAPTION)).toBeNull()
+  })
+
+  it.each([
+    ['없으면', undefined], ['null 이면', null], ['비었으면', []], ['1개면', CLOSES.slice(0, 1)],
+  ])('종가가 %s 그림만 빠지고 목록은 보인다', async (_, closes) => {
+    await renderWith({ data: { threshold_pct: 5.0, moves: [move()], closes } })
+    noCaption()
+    expect(screen.getByText('12.18')).toBeInTheDocument()
+    expect(screen.getByText('▲ 6.2%')).toBeInTheDocument()
+  })
+
+  it('불러오는 중과 실패에는 그림이 없다', async () => {
+    const { promise, reject } = deferred()
+    api.get.mockReturnValue(promise)
+    render(<PriceMovesSection ticker="ZZCHECK" />)
+    expectOnly(LOADING)
+    noCaption()
+    await settle(() => reject(new Error('502')))
+    expectOnly(FAILED)
+    noCaption()
   })
 })
 
@@ -104,6 +145,20 @@ describe('PriceMovesSection — 그 무렵 소식', () => {
       expect(link).toHaveAttribute('href', href)
       expect(link).toHaveAttribute('target', '_blank')
       expect(link).toHaveAttribute('rel', 'noreferrer')
+    }
+  })
+
+  it('뉴스와 공시 줄은 링크 밖의 배지로 구분된다', async () => {
+    await renderWith(body([move({ news: [news(1)], disclosures: [disclosure(1)] })]))
+    for (const [label, title, meta, variant] of [
+      ['뉴스', '가상 뉴스 1', '가상일보 · 12.18', 'badge--neutral'], ['공시', '가상 공시 1', '12.17', 'badge--info'],
+    ]) {
+      const badge = screen.getByText(label)
+      expect(badge).toHaveClass(variant)
+      expect(badge.closest('a')).toBeNull()
+      const row = within(badge.closest('li'))
+      expect(row.getByRole('link', { name: title })).toBeInTheDocument()
+      expect(row.getByText(meta)).toBeInTheDocument()
     }
   })
 
