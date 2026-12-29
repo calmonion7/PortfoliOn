@@ -6,6 +6,7 @@ import json
 from datetime import date
 from unittest.mock import patch, MagicMock
 import pandas as pd
+import pytest
 
 SAMPLE_PORTFOLIO = {
     "stocks": [
@@ -116,6 +117,26 @@ def test_send_telegram_posts_when_env_set(monkeypatch):
     mock_post.assert_called_once()
     _, kwargs = mock_post.call_args
     assert kwargs["json"]["chat_id"] == "12345"
+
+
+@pytest.mark.parametrize("event_type, ticker, label", [
+    ("earnings", "AAPL", "실적"),
+    ("dividend", "MSFT", "배당"),
+    ("agm", "005930", "주총"),
+    ("econ", "FOMC", "경제지표"),
+    ("holiday_us", "NYSE", "휴장"),
+    ("holiday_kr", "KRX", "휴장"),
+    ("zz_unknown", "ZZCHECK", "일정"),
+])
+def test_send_telegram_event_label_by_type(monkeypatch, event_type, ticker, label):
+    import services.digest_service as ds
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "testtoken")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "12345")
+    event = {"ticker": ticker, "event_type": event_type, "date": "2026-01-06", "days_until": 1}
+    with patch("services.digest_service.requests.post") as mock_post:
+        ds.send_telegram({**SAMPLE_DIGEST, "events_7d": [event]})
+    lines = mock_post.call_args.kwargs["json"]["text"].split("\n")
+    assert f"  D-1  {ticker}  {label}" in lines
 
 
 def test_generate_skips_stock_on_batch_empty(tmp_path):
