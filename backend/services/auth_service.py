@@ -16,6 +16,10 @@ _REFRESH_EXPIRE = timedelta(days=30)
 _SIGNUP_EXPIRE = timedelta(minutes=30)
 _SIGNUP_PURPOSE = "signup"
 
+# 같은 이메일의 기준. 영문 대소문자만 가리지 않는다(COLLATE "C" — 파이썬 str.lower()는 다른 글자도 바꾸므로 쓰지 않는다).
+# 여러 행이면 표기가 똑같은 행, 그다음 먼저 만든 행을 고른다. 파라미터는 (email, email).
+_SAME_EMAIL = 'lower(email COLLATE "C") = lower(%s COLLATE "C") ORDER BY (email = %s) DESC, created_at LIMIT 1'
+
 
 def _secret() -> str:
     return os.environ["JWT_SECRET"]
@@ -34,7 +38,7 @@ def verify_password(plain: str, hashed: str) -> bool:
 # ── 사용자 조회/생성 ───────────────────────────────────────────────────────────
 
 def get_user_by_email(email: str) -> dict | None:
-    rows = query("SELECT * FROM users WHERE email = %s", (email,))
+    rows = query(f"SELECT * FROM users WHERE {_SAME_EMAIL}", (email, email))
     return rows[0] if rows else None
 
 
@@ -70,12 +74,14 @@ def confirm_signup(email: str, password: str) -> dict | None:
     with get_connection() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute(
-                "INSERT INTO users (email, password_hash, email_verified_at) VALUES (%s, %s, NOW()) "
+                "INSERT INTO users (email, password_hash, email_verified_at) "
+                f"VALUES (COALESCE((SELECT email FROM users WHERE {_SAME_EMAIL}), "
+                'lower(%s COLLATE "C")), %s, NOW()) '
                 "ON CONFLICT (email) DO UPDATE "
                 "SET password_hash = EXCLUDED.password_hash, email_verified_at = EXCLUDED.email_verified_at "
                 "WHERE users.password_hash IS NOT NULL AND users.email_verified_at IS NULL "
                 "RETURNING *",
-                (email, password_hash),
+                (email, email, email, password_hash),
             )
             row = cur.fetchone()
             if not row:
@@ -120,7 +126,7 @@ def upsert_oauth_user(email: str, provider: str, sub: str, email_verified: bool)
             if not email_verified:
                 return None
 
-            cur.execute("SELECT * FROM users WHERE email = %s FOR UPDATE", (email,))
+            cur.execute(f"SELECT * FROM users WHERE {_SAME_EMAIL} FOR UPDATE", (email, email))
             row = cur.fetchone()
             if row:
                 _clear_unverified_login(cur, row)
@@ -132,7 +138,7 @@ def upsert_oauth_user(email: str, provider: str, sub: str, email_verified: bool)
 
             cur.execute(
                 "INSERT INTO users (email, oauth_provider, oauth_sub, email_verified_at) "
-                "VALUES (%s, %s, %s, NOW()) RETURNING *",
+                'VALUES (lower(%s COLLATE "C"), %s, %s, NOW()) RETURNING *',
                 (email, provider, sub),
             )
             return dict(cur.fetchone())

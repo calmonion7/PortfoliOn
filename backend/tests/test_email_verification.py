@@ -63,6 +63,17 @@ def test_login_succeeds_for_verified_email():
     issue.assert_called_once_with("u1")
 
 
+def test_email_lookup_ignores_letter_case_and_prefers_exact_then_oldest():
+    with patch.object(auth_service, "query", return_value=[{"id": "u1"}]) as query:
+        assert auth_service.get_user_by_email("A@b.com") == {"id": "u1"}
+    sql, params = query.call_args.args
+    assert " ".join(sql.split()) == (
+        'SELECT * FROM users WHERE lower(email COLLATE "C") = lower(%s COLLATE "C") '
+        "ORDER BY (email = %s) DESC, created_at LIMIT 1"
+    )
+    assert params == ("A@b.com", "A@b.com")
+
+
 def _refresh(password_hash, email_verified_at, expires_at=_NOW + timedelta(days=1)):
     row = {
         "user_id": "u1", "expires_at": expires_at,
