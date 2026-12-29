@@ -259,6 +259,32 @@ def test_mailed_link_finishes_signup_and_logs_in(fake_db, smtp, cheap_hash):
     ) in upsert
 
 
+@pytest.mark.parametrize("password", ["a" * 73, "가" * 25], ids=["영문 73자", "한글 25자"])
+def test_confirm_says_the_password_is_too_long(fake_db, cheap_hash, password):
+    db = fake_db(saved={"id": "u1"})
+    r = _client().post(_CONFIRM, json={"token": _signup_token(), "password": password})
+    assert r.status_code == 400
+    assert "너무 길어요" in r.json()["detail"]
+    cheap_hash.assert_not_called()
+    assert db.writes() == []
+
+
+@pytest.mark.parametrize("password", ["a" * 72, "가" * 24], ids=["영문 72자", "한글 24자"])
+def test_confirm_accepts_password_of_exactly_72_bytes(fake_db, cheap_hash, password):
+    fake_db(saved={"id": "u1"})
+    with patch.object(auth_service, "apply_default_permissions"):
+        r = _client().post(_CONFIRM, json={"token": _signup_token(), "password": password})
+    assert r.status_code == 200
+    cheap_hash.assert_called_once_with(password)
+
+
+def test_confirm_with_bad_token_and_too_long_password_points_to_login(cheap_hash):
+    r = _client().post(_CONFIRM, json={"token": "garbage", "password": "a" * 73})
+    assert r.status_code == 400
+    assert "로그인 화면" in r.json()["detail"]
+    cheap_hash.assert_not_called()
+
+
 def test_confirm_changes_nothing_for_accounts_it_does_not_apply_to(fake_db, cheap_hash):
     """이미 쓴 링크, 확인된 계정, 소셜 전용 계정 — DB가 행을 돌려주지 않는다."""
     db = fake_db(saved=None)
