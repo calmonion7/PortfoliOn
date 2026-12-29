@@ -1837,33 +1837,59 @@ API 키 레인은 `_API_KEY_USER_ID` 하나를 공유하므로 그 레인 안에
 
 ### `GET /api/report/list`
 
-생성된 리포트 목록 조회.
+보유·관심 종목의 리포트 목록 조회. 리포트가 아직 없는 종목도 들어 있다.
 
-**Auth:** Bearer token 필요
+**Auth:** Bearer token 또는 `X-API-Key` (`get_current_user_or_api_key`)
+
+**Query Parameter:** `scope` — `mine`(기본, 내 종목) \| `all`(전 사용자 종목, admin만 · 아니면 `403`). `X-API-Key` 호출은 늘 전 사용자 종목
 
 **Response `200`**
 ```json
 {
-  "AAPL": {
-    "dates": ["2024-11-15", "2024-11-01"],
-    "category": "holdings",
-    "market": "US",
-    "exchange": "",
-    "is_etf": false,
-    "summary": {
-      "score": 85,
-      "recommendation": "매수",
-      "one_liner": "AI 수혜 + 서비스 성장 지속"
+  "stocks": {
+    "AAPL": {
+      "name": "애플",
+      "dates": ["2024-11-15", "2024-11-01"],
+      "category": "holdings",
+      "summary": {
+        "name": "애플",
+        "market": "US",
+        "price": 175.5,
+        "sector": "Technology",
+        "industry": "Consumer Electronics",
+        "drop_from_high_20d": -3.2,
+        "target_mean": 210.0,
+        "target_high": 240.0,
+        "target_low": 180.0,
+        "buy": 15,
+        "hold": 8,
+        "sell": 2,
+        "per": 28.4,
+        "forward_per": 26.1,
+        "pbr": 40.2,
+        "finviz_recom": 1.9,
+        "daily_rsi": { "rsi": 58.3, "target_30": 160.0, "target_70": 190.0 },
+        "weekly_rsi": { "rsi": 62.1 },
+        "monthly_rsi": null,
+        "volume_profile": { "poc": 170.0 }
+      },
+      "market": "US",
+      "exchange": "",
+      "is_etf": false,
+      "pinned": false
+    },
+    "TSLA": {
+      "name": "Tesla, Inc.",
+      "dates": [],
+      "category": "watchlist",
+      "summary": null,
+      "market": "US",
+      "exchange": "",
+      "is_etf": false,
+      "pinned": false
     }
   },
-  "TSLA": {
-    "dates": ["2024-11-10"],
-    "category": "watchlist",
-    "market": "US",
-    "exchange": "",
-    "is_etf": false,
-    "summary": null
-  }
+  "last_scheduled_date": { "KR": "2026-06-12", "US": "2026-06-15" }
 }
 ```
 
@@ -1871,9 +1897,12 @@ API 키 레인은 `_API_KEY_USER_ID` 하나를 공유하므로 그 레인 안에
 |---------------|------|
 | `"holdings"` | 보유종목 |
 | `"watchlist"` | 관심종목 |
-| `"other"` | 포트폴리오에서 제거된 종목 |
 
-- `summary.name` — 내 목록(`scope=mine`, 기본)에서는 개인 이름이 있으면 그것. `scope=all`과 `X-API-Key` 호출은 공용 이름
+- `name` — 종목명(없으면 ticker 값). 리포트가 없어도 온다. 내 목록(`scope=mine`, 기본)에서는 개인 이름이 있으면 그것. `scope=all`과 `X-API-Key` 호출은 공용 이름
+- `summary.name` — 최신 리포트의 이름. 내 목록에서는 개인 이름이 있으면 그것. `scope=all`과 `X-API-Key` 호출은 공용 이름
+- `summary` — 리포트가 없으면 `null`(`dates`는 `[]`)
+- `pinned` — 호출자가 고정한 종목인지. `X-API-Key` 호출은 늘 `false`
+- `is_mine` — `scope=all`에만 있다. 호출자의 보유·관심에 있는 종목인지
 - `is_etf` — ETF 여부(`tickers.is_etf` 기준). ETF는 애널리스트 의견이 없어 관심(watchlist) "⚠ 경고" 서브탭/카운트에서 제외된다.
 
 응답에는 종목 맵과 함께 `last_scheduled_date`가 포함된다. 일일 리포트 배치가 시장별(`daily_report_kr`/`daily_report_us`)로 분리되어 시장마다 기대 리포트 날짜가 다르므로, 값은 시장별 기대날짜 **객체**다.

@@ -12,6 +12,7 @@ export default function TickerListItem({
   const hasReport = info.dates.length > 0
   const isBroken = hasReport && info.summary?.price == null
   const s = info.summary
+  const name = s?.name || (info.name !== ticker ? info.name : null)
   const market = s?.market || info.market
   const rsi = s?.daily_rsi?.rsi
   const targetGap = s?.target_mean && s?.price ? (s.target_mean - s.price) / s.price * 100 : null
@@ -33,8 +34,8 @@ export default function TickerListItem({
             <span title="심층 리포트 발행물 있음" style={{ fontSize: 9, fontWeight: 700, letterSpacing: '0.04em', color: 'var(--accent)', border: '1px solid var(--accent)', borderRadius: 3, padding: '0 3px', lineHeight: '13px' }}>심층</span>
           )}
         </span>
-        {s?.name && (
-          <div style={{ color: 'var(--text-3)', fontSize: 10, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.name}</div>
+        {name && (
+          <div style={{ color: 'var(--text-3)', fontSize: 10, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</div>
         )}
         {guruMap[ticker] && (
           <div style={{ color: 'var(--warn)', fontSize: 10 }}>구루 {guruMap[ticker]}명</div>

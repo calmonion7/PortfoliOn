@@ -503,6 +503,28 @@ def test_list_reports_all_scope_and_api_key_keep_shared_name():
             assert _list_name(p, caller=caller, path=path) == "일라이 릴리"
 
 
+@pytest.mark.parametrize("caller,path,custom_name,expected", [
+    ("test-user-id", "/api/report/list", "내 릴리", "내 릴리"),
+    ("test-user-id", "/api/report/list", None, "일라이 릴리"),
+    ("test-user-id", "/api/report/list?scope=all", "내 릴리", "일라이 릴리"),
+    (_API_KEY_USER_ID, "/api/report/list", "내 릴리", "일라이 릴리"),
+])
+def test_list_reports_names_stock_without_snapshot(caller, path, custom_name, expected):
+    # 어느 이름을 고르는지 보려고 저장 계층의 query만 바꾼다. 스냅샷 조회는 빈 결과다.
+    row = {"ticker": "LLY", "type": "watchlist", "name": "일라이 릴리", "custom_name": custom_name}
+    with patch.dict(app.dependency_overrides, {get_current_user_or_api_key: lambda: caller}), \
+         patch("services.storage.portfolio.query", return_value=[row]), \
+         patch("routers.report.query", return_value=[]), \
+         patch("routers.report._auth_svc.get_user_by_id", return_value={"role": "admin"}), \
+         patch("routers.report.storage.expected_report_dates", return_value={}), \
+         patch("routers.report.cache_svc.get_list", side_effect=lambda uid, f: f()):
+        resp = client.get(path)
+    assert resp.status_code == 200
+    entry = resp.json()["stocks"]["LLY"]
+    assert entry["name"] == expected
+    assert entry["summary"] is None
+
+
 def test_get_report_custom_name_is_per_user_and_does_not_touch_shared_cache():
     custom_names = {"user-a": "내 릴리"}
     calls = []
