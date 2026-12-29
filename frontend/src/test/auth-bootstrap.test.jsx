@@ -10,10 +10,10 @@ import { renderHook, waitFor, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 import useAuthBootstrap from '../hooks/useAuthBootstrap'
-import { returnFromOAuth } from '../utils/oauthHistory'
+import { returnFromOAuth, forgetOAuthStart } from '../utils/oauthHistory'
 import { readDiag, clearDiag } from '../utils/diag'
 
-vi.mock('../utils/oauthHistory', () => ({ returnFromOAuth: vi.fn() }))
+vi.mock('../utils/oauthHistory', () => ({ returnFromOAuth: vi.fn(), forgetOAuthStart: vi.fn() }))
 
 // 부트스트랩은 window.location.search를 읽는다. jsdom에서 location은 configurable이라
 // 객체째 갈아끼운다(기존 관례 — back-to-login-guard.test.jsx와 동일한 이유).
@@ -33,6 +33,7 @@ beforeEach(() => {
   // 안 지우면 returnFromOAuth 단언이 실행 순서에 의존한다(옛 `not.toHaveBeenCalled()`가
   // 앞에 있어서 우연히 통과하던 상태 — 순서가 바뀌면 조용히 깨진다).
   returnFromOAuth.mockClear()
+  forgetOAuthStart.mockClear()
 })
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -358,6 +359,63 @@ describe('useAuthBootstrap — 로그인되지 않은 실패만 안내 표시를
     await settled(result)
     await waitFor(() => expect(returnFromOAuth).toHaveBeenCalledTimes(1))
     expect(mark()).toBeNull()
+  })
+})
+
+// ── 소셜 로그인 설정이 없는 곳 — 서버가 제공자로 보내지 않고 바로 돌려보낸다. 다녀온 적이 없어 되감을 것이
+// 없고, 되감으면 안내가 있는 이 문서를 떠난다. 그래서 이 문서의 상태로 알린다.
+describe('useAuthBootstrap — 설정이 없어 돌아오면 되감지 않고 알린다', () => {
+  it('토큰 없음 → 로그인 화면이고 oauthUnavailable이 true', async () => {
+    atUrl('?error=oauth_unavailable')
+    const { result } = renderHook(() => useAuthBootstrap())
+    const s = await settled(result)
+    expect(s.session).toBeNull()
+    expect(s.oauthUnavailable).toBe(true)
+    expect(window.history.replaceState).toHaveBeenCalledWith({}, '', '/')
+    expect(returnFromOAuth).not.toHaveBeenCalled()
+    expect(forgetOAuthStart).toHaveBeenCalledTimes(1)
+  })
+
+  it('토큰 있음 → 세션 유지, 알리지 않는다', async () => {
+    localStorage.setItem('access_token', 'live')
+    atUrl('?error=oauth_unavailable')
+    const { result } = renderHook(() => useAuthBootstrap())
+    const s = await settled(result)
+    expect(s.session).toEqual({ access_token: 'live' })
+    expect(s.oauthUnavailable).toBe(false)
+    expect(returnFromOAuth).not.toHaveBeenCalled()
+  })
+
+  it('지난 실패 표시가 남아 있으면 지운다 — 마지막 결과 하나만 알린다', async () => {
+    sessionStorage.setItem('oauth_failed', '1')
+    atUrl('?error=oauth_unavailable')
+    const { result } = renderHook(() => useAuthBootstrap())
+    await settled(result)
+    expect(sessionStorage.getItem('oauth_failed')).toBeNull()
+  })
+
+  it('알린 뒤 세션이 생기면(복원 뒤 뒤집힘) 로그아웃해도 다시 알리지 않는다', async () => {
+    atUrl('?error=oauth_unavailable')
+    const { result } = renderHook(() => useAuthBootstrap())
+    expect((await settled(result)).oauthUnavailable).toBe(true)
+    act(() => result.current.setSession({ access_token: 'live' }))
+    expect(result.current.oauthUnavailable).toBe(false)
+    act(() => result.current.setSession(null))
+    expect(result.current.oauthUnavailable).toBe(false)
+  })
+
+  it.each(['?error=oauth_denied', '?error=oauth_failed'])('%s는 그대로 되감고 oauthUnavailable은 false', async (search) => {
+    atUrl(search)
+    const { result } = renderHook(() => useAuthBootstrap())
+    expect((await settled(result)).oauthUnavailable).toBe(false)
+    expect(returnFromOAuth).toHaveBeenCalledTimes(1)
+    expect(forgetOAuthStart).not.toHaveBeenCalled()
+  })
+
+  it('일반 로드는 oauthUnavailable이 false', async () => {
+    atUrl('')
+    const { result } = renderHook(() => useAuthBootstrap())
+    expect((await settled(result)).oauthUnavailable).toBe(false)
   })
 })
 

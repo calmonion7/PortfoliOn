@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 const view = vi.hoisted(() => ({ mobile: false }))
 vi.mock('../hooks/useIsMobile', () => ({ default: () => view.mobile }))
 // 되감기는 문서를 떠나는 일이라 jsdom에서 할 수 없다 — 떠난 뒤의 문서는 다시 렌더해서 흉내 낸다.
-vi.mock('../utils/oauthHistory', () => ({ markOAuthStart: vi.fn(), returnFromOAuth: vi.fn() }))
+vi.mock('../utils/oauthHistory', () => ({ markOAuthStart: vi.fn(), returnFromOAuth: vi.fn(), forgetOAuthStart: vi.fn() }))
 // 로그인된 앱은 로그아웃 단추만 있으면 된다 — 화면과 서버 호출은 여기서 볼 것이 아니다.
 vi.mock('../components/Masthead', () => ({ default: ({ onLogout }) => <button onClick={onLogout}>나가기</button> }))
 vi.mock('../components/MobileNav', () => ({ default: () => null }))
@@ -21,6 +21,7 @@ import App from '../App'
 import LoginPage from '../pages/LoginPage'
 
 const NOTICE = '로그인하지 못했어요. 다시 시도해 주세요. 계속 안 되면 이메일이 확인된 계정인지 봐 주세요.'
+const UNAVAILABLE = '이 로그인은 지금 안 돼요. 다른 방법을 써 주세요.'
 const notice = () => screen.queryByRole('alert')
 const mark = () => sessionStorage.getItem('oauth_failed')
 const button = (name) => screen.getByRole('button', { name })
@@ -144,5 +145,63 @@ describe.each([['폰', true], ['PC', false]])('소셜 로그인 실패 안내 �
       expect(button('Google로 계속')).toBeInTheDocument()
       expect(notice()).toBeNull()
     })
+  })
+})
+
+describe.each([['폰', true], ['PC', false]])('소셜 로그인 설정이 없을 때 안내 — %s', (_, mobile) => {
+  beforeEach(() => {
+    view.mobile = mobile
+    at({ search: '?error=oauth_unavailable' })
+  })
+
+  it('소셜 단추 바로 위에 안내가 보이고, 이메일 칸과 소셜 단추가 그대로 있다', () => {
+    render(<App />)
+    expect(notice()).toHaveTextContent(UNAVAILABLE)
+    expect(document.querySelector('input[type="email"]')).not.toBeNull()
+    expect(button('GitHub로 계속')).toBeInTheDocument()
+    expect(notice().previousElementSibling).toHaveClass('divider')
+    expect(notice().nextElementSibling).toContainElement(button('Google로 계속'))
+  })
+
+  it('회원가입 화면으로 바꿔도 소셜 단추 위에 남는다', () => {
+    render(<App />)
+    fireEvent.click(button('회원가입'))
+    expect(notice()).toHaveTextContent(UNAVAILABLE)
+    expect(notice().nextElementSibling).toContainElement(button('Google로 계속'))
+  })
+
+  it('일반 로드에서는 안내가 없다', () => {
+    at()
+    render(<App />)
+    expect(button('Google로 계속')).toBeInTheDocument()
+    expect(notice()).toBeNull()
+  })
+
+  it('지난 실패 표시가 있어도 안내는 하나다', () => {
+    sessionStorage.setItem('oauth_failed', '1')
+    render(<App />)
+    firePageShow()
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(notice()).toHaveTextContent(UNAVAILABLE)
+  })
+
+  it('다른 소셜 로그인으로 떠났다 실패하고 그대로 복원되면 그 실패만 보인다', () => {
+    render(<App />)
+    expect(notice()).toHaveTextContent(UNAVAILABLE)
+    fireEvent.click(button('GitHub로 계속'))
+    sessionStorage.setItem('oauth_failed', '1')
+    firePageShow()
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(notice()).toHaveTextContent(NOTICE)
+  })
+
+  it('이메일로 로그인하면 지워지고, 그 로그인의 오류만 보인다', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401, json: async () => ({ detail: '이메일 로그인 오류' }) }))
+    render(<App />)
+    expect(notice()).toHaveTextContent(UNAVAILABLE)
+    fireEvent.submit(document.querySelector('form'))
+    expect(notice()).toBeNull()
+    expect(await screen.findByText('이메일 로그인 오류')).toBeInTheDocument()
+    expect(notice()).toBeNull()
   })
 })

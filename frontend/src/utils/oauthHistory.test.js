@@ -6,7 +6,7 @@
 // 클래스(task#285)를 재현할 수 있다. 실제 되감기 착지는 라이브 프로브(scripts/uat252-oauth-history.mjs,
 // scripts/uat285-oauth-landing-splash.mjs)가 가짜 IdP로 실측한다.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { markOAuthStart, returnFromOAuth } from './oauthHistory'
+import { markOAuthStart, returnFromOAuth, forgetOAuthStart } from './oauthHistory'
 import { REDIRECTS } from '../routes'
 
 // jsdom의 history.length는 read-only라 값을 바꿀 수 없다 — history 객체째 갈아끼운다
@@ -120,5 +120,16 @@ describe('returnFromOAuth — 기준값 증분만큼 되감고, 불가하면 rep
     stubHistory(5)
     returnFromOAuth()
     expect(sessionStorage.getItem('oauth_hist_len')).toBeNull()
+  })
+})
+
+describe('forgetOAuthStart — 제공자에 다녀오지 않고 돌아왔을 때', () => {
+  it('기준값만 지우고 어디로도 이동하지 않는다', () => {
+    stubHistory(3)
+    markOAuthStart()
+    forgetOAuthStart()
+    expect(sessionStorage.getItem('oauth_hist_len')).toBeNull()
+    expect(goSpy).not.toHaveBeenCalled()
+    expect(replaceSpy).not.toHaveBeenCalled()
   })
 })
