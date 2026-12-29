@@ -6,7 +6,7 @@
 //
 // 이 파일이 존재할 수 있는 이유가 곧 훅 추출의 이유다: 이 코드베이스는 테스트에서 App을
 // import하지 않는 관례라(#245 회고) 분기가 App 안에 있는 동안은 단위테스트가 닿지 못했다.
-import { renderHook, waitFor } from '@testing-library/react'
+import { renderHook, waitFor, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 import useAuthBootstrap from '../hooks/useAuthBootstrap'
@@ -357,6 +357,29 @@ describe('useAuthBootstrap — 로그인되지 않은 실패만 안내 표시를
     const { result } = renderHook(() => useAuthBootstrap())
     await settled(result)
     await waitFor(() => expect(returnFromOAuth).toHaveBeenCalledTimes(1))
+    expect(mark()).toBeNull()
+  })
+})
+
+// 표시는 로그인되지 않은 동안만 뜻이 있다 — 세션이 어느 길로 생기든 지워져야 한다.
+describe('useAuthBootstrap — 로그인되면 실패 표시를 지운다', () => {
+  const mark = () => sessionStorage.getItem('oauth_failed')
+  beforeEach(() => { sessionStorage.setItem('oauth_failed', '1') })
+
+  it('저장 토큰으로 열리면 지운다', async () => {
+    localStorage.setItem('access_token', 'live')
+    atUrl('')
+    const { result } = renderHook(() => useAuthBootstrap())
+    await settled(result)
+    expect(mark()).toBeNull()
+  })
+
+  it('토큰 없이 열리면 남고, 그 뒤 세션이 생기면(복원 뒤 뒤집힘) 지운다', async () => {
+    atUrl('')
+    const { result } = renderHook(() => useAuthBootstrap())
+    await settled(result)
+    expect(mark()).toBe('1')
+    act(() => result.current.setSession({ access_token: 'live' }))
     expect(mark()).toBeNull()
   })
 })

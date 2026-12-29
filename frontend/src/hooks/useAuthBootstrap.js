@@ -134,5 +134,11 @@ export default function useAuthBootstrap() {
     })
   }, [])
 
+  // 로그인되면 지난 실패 표시는 뜻이 없다. 세션이 생기는 모든 길이 이 state를 지나므로 여기서 지운다 —
+  // 남기면 로그아웃하거나 만료돼 돌아간 로그인 화면에 지난 안내가 다시 뜬다.
+  useEffect(() => {
+    if (session) sessionStorage.removeItem('oauth_failed')
+  }, [session])
+
   return { session, setSession, authLoading }
 }

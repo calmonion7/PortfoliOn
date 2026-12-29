@@ -7,13 +7,14 @@ const NOTICE = "로그인하지 못했어요. 다시 시도해 주세요. 계속
 
 await drive("social-login-notice", "http://127.0.0.1:4370", async (t) => {
   const { BASE, page, ok, snap, enter, tab } = t;
-  const notice = page.getByRole("alert").filter({ hasText: NOTICE });
+  const noticeIn = (p) => p.getByRole("alert").filter({ hasText: NOTICE });
+  const notice = noticeIn(page);
   const google = page.getByRole("button", { name: "Google로 계속" });
   /** 돌아온 문서는 곧 되감기거나 바뀐다. error 없는 주소로 연 문서가 다 뜰 때까지 기다린다 */
-  const settled = () => page.waitForFunction(() => {
+  const settled = (p = page, landing = "/reports") => p.waitForFunction((path) => {
     const url = performance.getEntriesByType("navigation")[0].name;
-    return location.pathname === "/reports" && !url.includes("error=") && document.readyState === "complete";
-  });
+    return location.pathname === path && !url.includes("error=") && document.readyState === "complete";
+  }, landing);
   /** 구글 화면 대신 누를 링크 하나를 준다. 누르면 히스토리가 한 칸 쌓여 실제처럼 두 칸을 되감는다 */
   const comeBack = async (error) => {
     await page.unroute("**/api/auth/oauth/google");
@@ -37,10 +38,20 @@ await drive("social-login-notice", "http://127.0.0.1:4370", async (t) => {
   }
 
   await page.setViewportSize({ width: 1280, height: 820 });
+  // 다른 탭에서 실패해 안내가 남아 있는 채로 이 탭에서 로그인한다
+  const other = await page.context().newPage();
+  await other.goto(`${BASE}/?error=oauth_failed`);
+  await settled(other, "/");
+  await noticeIn(other).waitFor();
   await enter();
   await tab("관심").waitFor();
   await page.goto(`${BASE}/?error=oauth_failed`);
   await settled();
   await tab("관심").waitFor();
   ok("로그인한 채로는 앱이 그대로이고 안내가 없다", (await notice.count()) === 0 && (await page.locator('input[type="password"]').count()) === 0);
+
+  await other.reload();
+  await other.getByTitle("로그아웃").first().click();
+  await other.locator('input[type="password"]').waitFor();
+  ok("실패한 탭이 로그인된 뒤 로그아웃하면 지난 안내가 없다", (await noticeIn(other).count()) === 0);
 });

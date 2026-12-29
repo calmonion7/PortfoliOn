@@ -8,6 +8,14 @@ const view = vi.hoisted(() => ({ mobile: false }))
 vi.mock('../hooks/useIsMobile', () => ({ default: () => view.mobile }))
 // 되감기는 문서를 떠나는 일이라 jsdom에서 할 수 없다 — 떠난 뒤의 문서는 다시 렌더해서 흉내 낸다.
 vi.mock('../utils/oauthHistory', () => ({ markOAuthStart: vi.fn(), returnFromOAuth: vi.fn() }))
+// 로그인된 앱은 로그아웃 단추만 있으면 된다 — 화면과 서버 호출은 여기서 볼 것이 아니다.
+vi.mock('../components/Masthead', () => ({ default: ({ onLogout }) => <button onClick={onLogout}>나가기</button> }))
+vi.mock('../components/MobileNav', () => ({ default: () => null }))
+vi.mock('../components/MobileTopActions', () => ({ default: () => null }))
+vi.mock('../components/GlobalSearch', () => ({ default: () => null }))
+vi.mock('../components/InstallPrompt', () => ({ default: () => null }))
+vi.mock('../pages/ResearchShell', () => ({ default: () => null }))
+vi.mock('../api', () => ({ default: { get: vi.fn(() => new Promise(() => {})) } }))
 
 import App from '../App'
 import LoginPage from '../pages/LoginPage'
@@ -110,6 +118,30 @@ describe.each([['폰', true], ['PC', false]])('소셜 로그인 실패 안내 �
       at({ hash: '#signup=aaa.bbb.ddd' })
       render(<LoginPage />)
       expect(screen.getByRole('heading', { name: '비밀번호 정하기' })).toBeInTheDocument()
+      expect(notice()).toBeNull()
+    })
+  })
+
+  describe('실패한 뒤 다른 길로 로그인됐으면', () => {
+    beforeEach(() => {
+      sessionStorage.setItem('oauth_failed', '1')
+      localStorage.setItem('access_token', 'live')
+    })
+
+    it('로그아웃해도 지난 안내가 보이지 않는다', async () => {
+      render(<App />)
+      fireEvent.click(button('나가기'))
+      expect(await screen.findByRole('button', { name: 'Google로 계속' })).toBeInTheDocument()
+      expect(notice()).toBeNull()
+    })
+
+    it('세션이 만료돼 문서가 다시 열려도 지난 안내가 보이지 않는다', () => {
+      const { unmount } = render(<App />)
+      expect(button('나가기')).toBeInTheDocument()
+      unmount()
+      localStorage.clear()
+      render(<App />)
+      expect(button('Google로 계속')).toBeInTheDocument()
       expect(notice()).toBeNull()
     })
   })

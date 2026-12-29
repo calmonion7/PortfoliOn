@@ -65,7 +65,7 @@ export default function LoginPage() {
 
   const switchMode = (m) => { setMode(m); setError(null) }
 
-  // 실패 안내는 다음 로그인 시도까지 남는다.
+  // 실패 안내는 다음 로그인 시도까지 남는다. 다른 길로 로그인되면 useAuthBootstrap이 표시를 지운다.
   const clearOAuthFailed = () => { sessionStorage.removeItem('oauth_failed'); setOAuthFailed(false) }
 
   const enterApp = ({ access_token, refresh_token }) => {

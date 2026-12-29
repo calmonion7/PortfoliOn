@@ -776,7 +776,7 @@ URL 쿼리 3분기 — `error=` / `oauth=`(코드 교환 fetch) / 없음(stored)
 **세 분기 모두 `resolveStored()`를 부른다**: "OAuth가 실패했다"는 "세션이 없다"를 뜻하지 않는다
 (뒤로가기로 콜백 엔트리가 재실행되면 1회용 코드가 400을 내는 게 지배적 상황).
 성공/실패 모두 `returnFromOAuth()`(`utils/oauthHistory.js`)로 IdP 히스토리 엔트리를 대칭으로 되감는다.
-로그인되지 않은 채 실패하면(`error=oauth_failed`·코드 교환 실패) 되감기 전에 sessionStorage `oauth_failed`를 남기고, `LoginPage`가 다음 로그인 시도까지 안내를 보인다.
+로그인되지 않은 채 실패하면(`error=oauth_failed`·코드 교환 실패) 되감기 전에 sessionStorage `oauth_failed`를 남기고, `LoginPage`가 다음 로그인 시도나 로그인될 때까지 안내를 보인다.
 네 번째 분기였던 `token`+`refresh`(URL 쿼리 토큰을 그대로 `localStorage`에 심던 것)는 **task#290에서 삭제**됐다 —
 백엔드에 생산자가 없는데 세션 고정 취약점만 만들던 레거시다(B47이 아니라 B44).
 
