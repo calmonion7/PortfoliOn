@@ -297,6 +297,7 @@ def generate_report(stock: dict, output_base_dir: Path = SNAPSHOTS_DIR, target_d
         f_rsi       = ex.submit(indicators.get_timeframe_rsi, ticker, market, exchange,
                                 daily_df, regular=(market == "KR"))
         f_finviz    = ex.submit(scraper.scrape_finviz_consensus, ticker) if market == "US" else None
+        f_eps_hist  = ex.submit(mkt.get_earnings_history_us, ticker, exchange) if market != "KR" else None
         f_news      = ex.submit(scraper.get_news, ticker, market)
         f_comps     = [ex.submit(mkt.get_quote, c, *_infer_comp_market(c, market, exchange), regular=True) for c in competitors]
         f_comp_vals = [ex.submit(_comp_valuation, c, _infer_comp_market(c, market, exchange)[0]) for c in competitors]
@@ -307,6 +308,7 @@ def generate_report(stock: dict, output_base_dir: Path = SNAPSHOTS_DIR, target_d
     analyst           = f_analyst.result()
     timeframe_rsi     = f_rsi.result()
     finviz            = f_finviz.result() if f_finviz is not None else {}
+    earnings_history  = f_eps_hist.result() if f_eps_hist is not None else []
     news              = f_news.result()
     competitor_quotes = [f.result() for f in f_comps]
     competitor_vals   = [f.result() for f in f_comp_vals]
@@ -435,6 +437,7 @@ def generate_report(stock: dict, output_base_dir: Path = SNAPSHOTS_DIR, target_d
         "volume_profile": vp,
         "financials": financials,
         "financials_annual": financials_annual,
+        "earnings_history": earnings_history,
         "sector": sector,
         "industry": industry,
         "per": round(trailing_per, 2) if trailing_per else None,

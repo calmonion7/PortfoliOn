@@ -47,6 +47,9 @@ def _mock_all():
             "target_mean": 150.0, "target_high": 200.0, "target_low": 120.0,
             "buy": 15, "hold": 5, "sell": 2,
         }),
+        "services.report_generator.mkt.get_earnings_history_us": MagicMock(return_value=[
+            {"period": "2026-06", "eps_estimate": 1.43, "eps_actual": 1.5},
+        ]),
         "services.report_generator.indicators.get_timeframe_rsi": MagicMock(return_value={
             "daily": {"rsi": 55.0, "target_20": 80.0, "target_25": 85.0, "target_30": 90.0,
                       "target_70": 130.0, "target_75": 135.0, "target_80": 140.0},
@@ -514,6 +517,7 @@ def test_generate_report_kr_competitor_psr_via_kr_psr_fallback(tmp_path):
             "daily": {}, "weekly": {}, "monthly": {},
         }),
         "services.report_generator.indicators.get_volume_profile": MagicMock(return_value={}),
+        "services.report_generator.mkt.get_earnings_history_us": MagicMock(return_value=[]),
         "services.report_generator.scraper.get_news": MagicMock(return_value=[]),
         "services.market.kr._naver_get": MagicMock(return_value=naver_resp),
         "services.market.kr._kr_basic_naver": MagicMock(return_value=(70000.0, 0.0, 70000.0, 0, "삼성전자")),
@@ -532,6 +536,36 @@ def test_generate_report_kr_competitor_psr_via_kr_psr_fallback(tmp_path):
     assert comp_row["ev_ebitda"] == 5.5
     self_row = next(c for c in summary["competitors_data"] if c["is_self"])
     assert self_row["ev_ebitda"] == 12.3
+
+
+# ── 실적 예상·실제(earnings_history) 저장 ─────────────────────────────────────
+
+def _saved_snapshot(mocks, stock, tmp_path):
+    """generate_report가 snapshots에 INSERT한 data를 돌려준다."""
+    execute = MagicMock()
+    with contextlib.ExitStack() as stack:
+        for target, mock in mocks.items():
+            stack.enter_context(patch(target, mock))
+        stack.enter_context(patch("services.db.execute", execute))
+        from services import report_generator
+        import importlib; importlib.reload(report_generator)
+        report_generator.generate_report(stock, tmp_path)
+    return json.loads(execute.call_args.args[1][2])
+
+
+def test_generate_report_us_saves_earnings_history(tmp_path):
+    mocks = _mock_all()
+    saved = _saved_snapshot(mocks, {**SAMPLE_STOCK, "exchange": "NMS"}, tmp_path)
+    assert saved["earnings_history"] == [{"period": "2026-06", "eps_estimate": 1.43, "eps_actual": 1.5}]
+    mocks["services.report_generator.mkt.get_earnings_history_us"].assert_called_once_with("TEST", "NMS")
+
+
+def test_generate_report_kr_does_not_fetch_earnings_history(tmp_path):
+    fetch = MagicMock(return_value=[{"period": "2026-06", "eps_estimate": 1.0, "eps_actual": 1.0}])
+    mocks = {**_mock_kr("삼성전자"), "services.report_generator.mkt.get_earnings_history_us": fetch}
+    saved = _saved_snapshot(mocks, _kr_stock(), tmp_path)
+    assert saved["earnings_history"] == []
+    fetch.assert_not_called()
 
 
 # ── 자사 멀티플 시계열 이탈 관측 배선(task#258) — 감지만, 저장값 무변경 ──────

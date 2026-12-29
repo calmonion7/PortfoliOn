@@ -35,6 +35,7 @@ from services.market.kr import (
 )
 from services.market.us import (
     get_annual_financials_us,
+    get_earnings_history_us,
     _us_quote_kis,
     _us_none_quote,
 )
