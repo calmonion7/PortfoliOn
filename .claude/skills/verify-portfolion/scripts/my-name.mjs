@@ -50,11 +50,38 @@ await drive("my-name", "http://127.0.0.1:4370", async (t) => {
     await page.goto(`${BASE}/reports`);
   };
 
+  /** 리포트 없는 종목의 목록. 시험 종목에는 리포트가 있으므로 서버의 진짜 응답에서 날짜와 요약만 비운다(name 은 서버가 준 그대로).
+   *  카드는 누르지 않는다. 누르면 리포트 생성이 시작돼 바깥을 부른다 */
+  const noReport = async () => {
+    await page.route("**/api/report/list", async (route) => {
+      const res = await route.fetch();
+      const json = await res.json();
+      Object.assign(json.stocks[TICKER], { dates: [], summary: null });
+      await route.fulfill({ response: res, json });
+    });
+    const size = page.viewportSize();
+    for (const [width, item, shot] of [[size.width, card, "1-no-report-pc"], [390, page.locator(".report-item").filter({ hasText: TICKER }), "1-no-report-phone"]]) {
+      await page.setViewportSize({ width, height: size.height });
+      await page.goto(`${BASE}/reports`);
+      await tab("관심").click();
+      await item.getByText("클릭하여 생성").waitFor();
+      ok(`폭 ${width}: 리포트가 없어도 이름이 보인다: ${MINE}`, await item.getByText(MINE, { exact: true }).isVisible(), await item.innerText());
+      await page.waitForTimeout(1000); // 카드는 흐리게 나타난다. 다 보인 뒤에 찍는다
+      await snap(shot, false);
+    }
+    await page.unroute("**/api/report/list");
+    await page.setViewportSize(size);
+    await page.goto(`${BASE}/reports`);
+    await tab("관심").click();
+    await card.waitFor();
+  };
+
   await enter();
   await tab("관심").click();
   await rename(SHARED, MINE);
   await shows("관심", MINE, "1-watchlist-detail");
   await sharedScreens("1-watchlist-compare");
+  await noReport();
   await promote(10, 100);
   await shows("보유", MINE, "2-holding-detail");
   await sharedScreens("2-holding-compare");

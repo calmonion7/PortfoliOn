@@ -3,7 +3,7 @@ import { computePeerPremiums, SectionTitle } from './reportUtils.jsx'
 import KeyResourceChart, { splitMetricsForRender } from './KeyResourceChart.jsx'
 import { GlossaryText } from '../Glossary.jsx'
 
-function decodeHtml(str) {
+export function decodeHtml(str) {
   if (!str) return str
   const txt = document.createElement('textarea')
   txt.innerHTML = str

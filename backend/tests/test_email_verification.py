@@ -6,6 +6,7 @@ DB는 `services.auth_service`의 query/execute를 mock한다 — conftest `_bloc
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
+import bcrypt
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -52,7 +53,7 @@ def test_login_wrong_password_is_401_before_verification_is_told():
     """확인 여부는 비밀번호가 맞은 사람에게만 알린다."""
     r, issue = _login(email_verified_at=None, password_ok=False)
     assert r.status_code == 401
-    assert r.json()["detail"] == "Invalid credentials"
+    assert r.json()["detail"] == "이메일 또는 비밀번호가 맞지 않아요."
     issue.assert_not_called()
 
 
@@ -60,6 +61,37 @@ def test_login_succeeds_for_verified_email():
     r, issue = _login(email_verified_at=_NOW)
     assert r.status_code == 200
     assert r.json() == _TOKENS
+    issue.assert_called_once_with("u1")
+
+
+def _login_checking_hash(stored_password, typed_password):
+    """비밀번호 검사를 mock하지 않고 진짜 해시에 대본다."""
+    user = {
+        "id": "u1", "email": "a@b.com", "email_verified_at": _NOW,
+        "password_hash": bcrypt.hashpw(stored_password.encode(), bcrypt.gensalt(4)).decode(),
+    }
+    with patch.object(auth_service, "get_user_by_email", return_value=user), \
+         patch.object(auth_service, "issue_tokens", return_value=_TOKENS) as issue:
+        r = _client().post("/api/auth/login", json={"email": "a@b.com", "password": typed_password})
+    return r, issue
+
+
+@pytest.mark.parametrize(
+    "stored,typed",
+    [("p" * 8, "a" * 73), ("p" * 8, "가" * 25), ("a" * 72, "a" * 73), ("가" * 24, "가" * 24 + "a")],
+    ids=["영문 73자", "한글 25자", "영문 72바이트 뒤에 한 글자", "한글 72바이트 뒤에 한 글자"],
+)
+def test_login_with_too_long_password_is_401(stored, typed):
+    r, issue = _login_checking_hash(stored, typed)
+    assert r.status_code == 401
+    assert r.json()["detail"] == "이메일 또는 비밀번호가 맞지 않아요."
+    issue.assert_not_called()
+
+
+@pytest.mark.parametrize("password", ["a" * 72, "가" * 24], ids=["영문 72자", "한글 24자"])
+def test_login_accepts_password_of_exactly_72_bytes(password):
+    r, issue = _login_checking_hash(password, password)
+    assert r.status_code == 200
     issue.assert_called_once_with("u1")
 
 

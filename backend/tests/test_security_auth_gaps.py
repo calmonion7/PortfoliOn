@@ -109,12 +109,13 @@ def test_market_read_requires_auth_231(path):
     assert r.status_code == 401
 
 
-# task#232(ADR-0029) — 리포트 read 9개 + 검색·뉴스 2개는 무인증 접근이 401이어야 한다.
-# 이 11개를 닫으면 무인증 엔드포인트는 auth.py 공개 9개만 남는다(scripts/audit_unauth_endpoints.py가 게이트).
+# task#232(ADR-0029) — 리포트 read 10개 + 검색·뉴스 2개는 무인증 접근이 401이어야 한다.
+# 이 12개를 닫으면 무인증 엔드포인트는 auth.py 공개 9개만 남는다(scripts/audit_unauth_endpoints.py가 게이트).
 _READ_GATES_232 = [
     ("report", "/api/report/progress"),
     ("report", "/api/report/backfill/progress"),
     ("report", "/api/report/AAPL/history"),
+    ("report", "/api/report/AAPL/moves"),
     ("report", "/api/report/AAPL/backlog"),
     ("report", "/api/report/AAPL/disclosures"),
     ("report", "/api/report/AAPL/insider-trades"),
