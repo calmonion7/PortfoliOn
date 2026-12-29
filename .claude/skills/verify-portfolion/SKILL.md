@@ -49,6 +49,7 @@ node .claude/skills/verify-portfolion/scripts/<script>.mjs --out "$EVIDENCE_DIR/
 
 | 기능 | 스크립트 |
 |---|---|
+| [digest-events](./features/digest-events.md) | `digest-events.mjs` |
 | [earnings-comparison](./features/earnings-comparison.md) | `earnings-comparison.mjs` |
 | [history-moves](./features/history-moves.md) | `history-moves.mjs` |
 | [holdings-flow](./features/holdings-flow.md) | `holdings-flow.mjs` |
@@ -57,7 +58,7 @@ node .claude/skills/verify-portfolion/scripts/<script>.mjs --out "$EVIDENCE_DIR/
 | [social-login-notice](./features/social-login-notice.md) | `social-login-notice.mjs` |
 
 - `0` 은 모두 통과, `1` 은 실패이거나 단언이 없음.
-- `holdings-flow`·`dev-check`·`my-name` 은 같은 계정의 같은 종목을 옮긴다. **함께 돌리지 않는다.**
+- `holdings-flow`·`dev-check`·`my-name` 은 같은 계정의 같은 종목을 옮기고, `drive` 를 쓰는 스크립트는 로그인한 뒤와 끝날 때 그 종목을 관심으로 돌려놓는다. **함께 돌리지 않는다.**
 - 로그인은 5분에 10번까지다(`rate_limit.py`). 한 번 구동에 두 번까지 쓴다. 되풀이할 때 429 가 나오면 앱 탓이 아니라 이 한도다.
 - 실패하면 단언을 고쳐 통과시키지 않는다. 먼저 살펴보기를 하고, 앱과 지도 가운데 어느 쪽이 틀렸는지 가린다.
 - 새 화면은 `scripts/lib.mjs` 의 `drive` 로 스크립트를 하나 더 쓴다.
