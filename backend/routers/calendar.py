@@ -9,8 +9,7 @@ from datetime import date
 from fastapi import APIRouter, Query, Depends
 import pandas as pd
 import yfinance as yf
-import exchange_calendars as xcals
-from services import storage
+from services import market_session, storage
 from services.db import query, execute
 from services.market.format import _yf_sym
 from services.utils import today_kst
@@ -275,7 +274,7 @@ def _get_holidays(month_start: date, month_end: date) -> list[dict]:
         ("XKRX", "KRX",  "holiday_kr"),
     ]:
         try:
-            cal = xcals.get_calendar(exchange)
+            cal = market_session.get_calendar(exchange)
             sessions = cal.sessions_in_range(start_str, end_str)
             all_weekdays = pd.date_range(start_str, end_str, freq="B")
             holidays = all_weekdays.difference(sessions)
