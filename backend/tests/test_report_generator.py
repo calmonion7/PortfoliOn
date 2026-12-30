@@ -623,3 +623,39 @@ def test_self_timeseries_read_failure_is_graceful(tmp_path, caplog):
     summary = _run_with_history(tmp_path, caplog, query_mock)
     assert summary["ticker"] == "TEST"   # 리포트는 정상 생성
     assert [r for r in caplog.records if "자사 시계열 관측 생략" in r.message]
+
+
+# ── 경쟁사 시장 판정 = 공용 규칙(services.utils.infer_market) ─────────────────
+
+@pytest.mark.parametrize("ticker, parent_market, parent_exchange, expected", [
+    ("005930", "KR", "KQ", ("KR", "KQ")),
+    ("0126Z0", "KR", "KQ", ("KR", "KQ")),
+    ("005930.KS", "KR", "KQ", ("KR", "KQ")),
+    ("0126Z0.KS", "KR", "KQ", ("KR", "KQ")),
+    ("005930", "US", "NMS", ("KR", "KS")),
+    ("0126Z0", "US", "NMS", ("KR", "KS")),
+    ("005930.KS", "US", "NMS", ("KR", "KS")),
+    ("0126Z0.KS", "US", "NMS", ("KR", "KS")),
+    ("AAPL", "US", "NMS", ("US", "")),
+    ("BRK.B", "US", "NMS", ("US", "")),
+    ("COMP1", "KR", "KQ", ("US", "")),
+])
+def test_infer_comp_market_follows_shared_ticker_rule(ticker, parent_market, parent_exchange, expected):
+    from services import report_generator
+    assert report_generator._infer_comp_market(ticker, parent_market, parent_exchange) == expected
+
+
+def test_generate_report_looks_up_alphanumeric_kr_competitor_as_kr(tmp_path):
+    naver_get = MagicMock(return_value=_naver_quarter_response_4q(100.0, per=8.0, pbr=1.1))
+    mocks = {
+        **_mock_all(),
+        "services.market.kr._naver_get": naver_get,
+        "services.market.kr.get_rd_intensity_kr": MagicMock(return_value=None),
+        "services.db.query": MagicMock(return_value=[]),
+    }
+    saved = _saved_snapshot(mocks, {**SAMPLE_STOCK, "competitors": ["0126Z0"]}, tmp_path)
+
+    mocks["services.report_generator.mkt.get_quote"].assert_any_call("0126Z0", "KR", "KS", regular=True)
+    naver_get.assert_called_once_with("0126Z0", "finance/quarter")
+    comp_row = next(c for c in saved["competitors_data"] if not c["is_self"])
+    assert (comp_row["per"], comp_row["pbr"]) == (8.0, 1.1)
