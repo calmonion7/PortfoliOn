@@ -69,6 +69,10 @@ api.interceptors.response.use(
   (res) => res,
   async (err) => {
     const { config, response } = err
+    // 화면은 detail을 그대로 보여 준다 — 서버의 입력값 검증 오류처럼 글자가 아니면 안내 글로 바꾼다.
+    if (response?.data?.detail && typeof response.data.detail !== 'string') {
+      response.data.detail = '입력한 값을 확인해 주세요.'
+    }
     if (response?.status !== 401) return Promise.reject(err)
 
     if (config && !config._retried && localStorage.getItem('refresh_token')) {

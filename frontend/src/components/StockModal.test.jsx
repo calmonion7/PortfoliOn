@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
 
 // 수정 창은 사용자가 고친 이름만 보낸다. 고치지 않은 저장은 이름을 건드리지 않는다.
 const auth = vi.hoisted(() => ({ role: 'user' }))
@@ -100,5 +101,62 @@ describe('StockModal 국내 종목코드', () => {
     const onSave = vi.fn()
     render(<StockModal stock={{ ...STOCK, ticker, market: 'KR', exchange: 'KS' }} onSave={onSave} onClose={() => {}} />)
     expect((await save(onSave)).ticker).toBe(ticker)
+  })
+})
+
+describe('StockModal 미국 티커', () => {
+  beforeEach(() => { auth.role = 'user' })
+
+  const GUIDE = '티커는 영문·숫자·점(.)·붙임표(-)로 15자까지 적어 주세요 (예: NFLX, BRK-B)'
+  const tickerField = () => screen.getByText('티커').parentElement.querySelector('input')
+  const addWith = (ticker, onSave) =>
+    render(<StockModal mode="watchlist" prefill={{ ticker, name: '검색 이름' }} onSave={onSave} onClose={() => {}} />)
+  const REJECTED = ['ABCDEFGHIJKLMNOP', 'ZZ CHECK', '지어낸종목']
+  const ACCEPTED = [['ABCDEFGHIJKLMNO', 'ABCDEFGHIJKLMNO'], ['BRK-B', 'BRK-B'], ['BRK.B', 'BRK.B'], ['  nflx  ', 'NFLX']]
+
+  it.each(REJECTED)('추가 창에서 %s 는 저장하지 않고 올바른 모양을 알려 준다', (typed) => {
+    const onSave = vi.fn()
+    addWith(typed, onSave)
+    fireEvent.click(screen.getByText('저장'))
+    expect(screen.getByText(GUIDE)).toBeInTheDocument()
+    expect(onSave).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: '저장' })).toBeEnabled()
+  })
+
+  it.each(ACCEPTED)('추가 창에서 %s 는 %s 로 저장한다', async (typed, saved) => {
+    const onSave = vi.fn()
+    addWith(typed, onSave)
+    expect((await save(onSave)).ticker).toBe(saved)
+  })
+
+  it('안내를 본 뒤 고쳐 저장하면 안내가 사라진다', async () => {
+    const onSave = vi.fn()
+    addWith('ZZ CHECK', onSave)
+    fireEvent.click(screen.getByText('저장'))
+    expect(screen.getByText(GUIDE)).toBeInTheDocument()
+    fireEvent.change(tickerField(), { target: { value: 'ZZCHECK' } })
+    expect((await save(onSave)).ticker).toBe('ZZCHECK')
+    expect(screen.queryByText(GUIDE)).not.toBeInTheDocument()
+  })
+
+  it('수정 창은 모양이 달라도 그대로 저장한다', async () => {
+    const onSave = vi.fn()
+    render(<StockModal stock={{ ...STOCK, ticker: 'ZZ CHECK' }} onSave={onSave} onClose={() => {}} />)
+    expect((await save(onSave)).ticker).toBe('ZZ CHECK')
+  })
+
+  // 화면은 서버의 규칙을 따로 적어 두므로, 서버 것과 판정이 같은지 견준다
+  it('추가 창의 판정은 서버의 티커 규칙과 같다', () => {
+    const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf-8')
+    const server = new RegExp(read('../../../backend/services/utils.py').match(/^TICKER_RE = re\.compile\(r"(.+)"\)$/m)[1])
+    const real = JSON.parse(read('../../../backend/data/sp500_tickers.json')).filter(t => /[^A-Z]/.test(t))
+    expect(real.length).toBeGreaterThan(0)
+    for (const typed of [...REJECTED, ...ACCEPTED.map(([t]) => t), ...real, 'A', 'A_B', 'A/B', '^GSPC', '   ']) {
+      const onSave = vi.fn()
+      const { unmount } = addWith(typed, onSave)
+      fireEvent.submit(tickerField().closest('form'))
+      expect([typed, onSave.mock.calls.length === 1]).toEqual([typed, server.test(typed.trim().toUpperCase())])
+      unmount()
+    }
   })
 })
