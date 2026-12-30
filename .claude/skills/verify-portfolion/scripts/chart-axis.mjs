@@ -1,5 +1,5 @@
-// 리포트 상세 「지표 → 재무·수주」 실적 그래프의 금액 눈금이 360·1280 폭에서 잘리지 않는지 본다. launch-local.sh 로 띄운 것에서만 쓴다(리포트 상세는 바깥을 부를 수 있다).
-// ZZCHECK 는 미국 종목이라 브라우저에서 상세 응답에 시장과 지어낸 실적을 끼워 넣는다.
+// 리포트 상세 「지표 → 재무·수주」 실적 그래프와 「히스토리」 목표가 그래프의 금액 눈금이 360·1280 폭에서 잘리지 않는지 본다. launch-local.sh 로 띄운 것에서만 쓴다(리포트 상세는 바깥을 부를 수 있다).
+// ZZCHECK 는 미국 종목이라 브라우저에서 상세·목록 응답에 시장과 지어낸 실적을 끼워 넣고, 히스토리는 지어낸 응답으로 채운다.
 // 사용:  BASE·PORTFOLION_TEST_PASSWORD 는 instance.env 의 값. node .claude/skills/verify-portfolion/scripts/chart-axis.mjs --out <캡처 폴더>
 import { drive, TICKER } from "./lib.mjs";
 
@@ -22,6 +22,13 @@ const US = {
   financials: rows(QUARTERS, [[100, 30, 22, 60], [90, 26, 20, 50], [80, 22, 18, 40]], 1e9),
 };
 
+// 목표가가 백만 원대인 날짜들. 비교 표는 상세를 더 부르지 않게 has_snapshot 을 끈다
+const HISTORY = ["2026-12-01", "2026-12-08", "2026-12-15", "2026-12-22"].map((date, i) => ({
+  date, has_snapshot: false, price: 1_100_000 + i * 20_000,
+  target_high: 1_500_000 + i * 10_000, target_mean: 1_350_000 + i * 10_000, target_low: 1_200_000,
+  rsi_daily: 50 + i, rsi_weekly: 55, rsi_monthly: 60,
+}));
+
 await drive("chart-axis", "http://127.0.0.1:4370", async (t) => {
   const { BASE, page, ok, snap, enter, tab } = t;
   let summary = KR;
@@ -30,15 +37,27 @@ await drive("chart-axis", "http://127.0.0.1:4370", async (t) => {
     const body = await response.json();
     await r.fulfill({ response, json: { ...body, summary: { ...body.summary, ...summary } } });
   });
+  // 히스토리의 시장은 상세가 아니라 목록에서 온다
+  await page.route("**/api/report/list", async (r) => {
+    const response = await r.fetch();
+    const body = await response.json();
+    body.stocks[TICKER].market = summary.market;
+    await r.fulfill({ response, json: body });
+  });
+  await page.route(`**/api/report/${TICKER}/history`, (r) => r.fulfill({ json: HISTORY }));
+  await page.route(`**/api/report/${TICKER}/moves`, (r) => r.fulfill({ json: { threshold_pct: 5, moves: [], closes: [] } }));
   // 국내 종목으로 보이면 바깥을 부를 수 있는 주소
   await page.route(`**/api/stocks/${TICKER}/news**`, (r) => r.fulfill({ json: { news: [] } }));
   await page.route(`**/api/report/${TICKER}/backlog`, (r) => r.fulfill({ json: {} }));
 
-  const open = async () => {
+  const openDetail = async () => {
     await page.goto(`${BASE}/reports`);
     await tab("관심").click();
     // 640px 이하에서는 카드 대신 목록이 보인다
     await page.locator(".stock-card, .report-item").filter({ hasText: TICKER }).filter({ visible: true }).click();
+  };
+  const open = async () => {
+    await openDetail();
     await page.getByRole("button", { name: "📈 지표" }).click();
     await page.getByRole("button", { name: "재무·수주", exact: true }).click();
   };
@@ -81,6 +100,22 @@ await drive("chart-axis", "http://127.0.0.1:4370", async (t) => {
       await fits(label);
       await charts.first().evaluate((el) => el.scrollIntoView({ block: "center" }));
       await snap(`${width}-${step}-${name}`, false);
+    }
+
+    summary = KR;
+    await openDetail();
+    await page.getByRole("button", { name: /히스토리/ }).click();
+    for (const [step, name] of [[1, "목표가"], [2, "RSI"], [3, "목표가"]]) {
+      await page.getByRole("button", { name, exact: true }).click();
+      if (name === "RSI") { await page.getByText("과매수", { exact: true }).waitFor(); continue; }
+      const label = `${width} ${step}번째 목표가`;
+      await page.getByText("과매수", { exact: true }).waitFor({ state: "detached" });
+      const seen = await ticks(charts.first());
+      ok(`${label}: ₩1,000,000 이상 눈금이 있다`, seen.all.some((v) => /^₩\d(,\d{3}){2}$/.test(v)), seen.all.join(" "));
+      ok(`${label}: 축 글자가 잘리지 않는다`, seen.cut.length === 0, seen.cut.join(" / "));
+      await fits(label);
+      await charts.first().evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await snap(`${width}-target-${step}`, false);
     }
 
     summary = US;
