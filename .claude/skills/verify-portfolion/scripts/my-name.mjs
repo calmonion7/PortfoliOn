@@ -21,7 +21,7 @@ await drive("my-name", "http://127.0.0.1:4370", async (t) => {
     await modal.getByRole("button", { name: "저장" }).click();
     await modal.waitFor({ state: "hidden" });
   };
-  /** 새로 연 목록의 카드와 상세 제목을 본다. 전체 캡처는 화면을 첫 탭으로 되돌릴 수 있어 떠나기 직전에만 찍는다 */
+  /** 새로 연 목록의 카드와 상세 제목을 본다 */
   const shows = async (label, name, shot) => {
     await page.goto(`${BASE}/reports`);
     await tab(label).click();
@@ -46,7 +46,7 @@ await drive("my-name", "http://127.0.0.1:4370", async (t) => {
     await page.locator("label").filter({ hasText: TICKER }).getByRole("checkbox").check();
     const chip = page.getByRole("button", { name: /선택 해제$/ });
     ok("비교 후보와 선택 칩에는 공용 이름이 보인다", (await chip.innerText()).includes(SHARED) && await page.locator("label").getByText(SHARED, { exact: true }).isVisible() && !(await page.getByText(MINE).count()), await chip.innerText());
-    await snap(shot, false); // 전체 캡처는 화면을 다시 그려 고른 종목이 사라진다
+    await snap(shot, false);
     await page.goto(`${BASE}/reports`);
   };
 
