@@ -80,7 +80,7 @@ await drive("history-moves", "http://127.0.0.1:4370", async (t) => {
   };
 
   await enter();
-  // 전체 캡처는 열린 상세를 닫을 때가 있어, 화면을 높여 놓고 보이는 부분만 찍는다
+  // 화면을 높여 놓고 보이는 부분만 찍는다
   for (const [width, height, theme] of [[1280, 1700, "light"], [390, 1900, "light"], [390, 1900, "dark"]]) {
     const at = theme === "dark" ? `${width}-dark` : `${width}`;
     await page.setViewportSize({ width, height });

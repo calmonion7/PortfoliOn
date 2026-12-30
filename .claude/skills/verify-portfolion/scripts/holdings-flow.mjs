@@ -10,6 +10,12 @@ await drive("holdings-flow", "http://127.0.0.1:4370", async (t) => {
   const head = page.locator(".detail-header");
   await head.getByText("검증용 가짜 종목").waitFor();
   ok("리포트 상세에 넣은 값이 보인다", await head.getByText("$100.00").isVisible() && await head.getByText("PER 15.0").isVisible(), await head.innerText());
+  // 폭이 768px 을 넘나들어도 보던 상세가 남는다. 상단 바(header.appbar)가 보이고 사라지는 것으로 틀이 바뀐 것을 안다
+  for (const [width, state] of [[768, "visible"], [1280, "hidden"]]) {
+    await page.setViewportSize({ width, height: 820 });
+    await page.locator("header.appbar").waitFor({ state });
+    ok(`폭 ${width}: 보던 상세가 남는다`, await head.isVisible() && await head.getByText("$100.00").isVisible());
+  }
   await snap("1-detail");
   await page.getByRole("button", { name: "← 목록으로" }).first().click();
 
@@ -19,6 +25,7 @@ await drive("holdings-flow", "http://127.0.0.1:4370", async (t) => {
   const kpi = (label) => page.locator(".kpi").filter({ hasText: label }).locator(".val").first();
   await page.waitForFunction(() => [...document.querySelectorAll(".kpi")].some((k) => k.textContent.includes("보유 종목") && k.querySelector(".val")?.textContent === "1"));
   // 시세가 없으면 원가로 보인다: 12.5주 × $100 × 기준환율
+  await kpi("투자 원가").filter({ hasText: /^₩[1-9]/ }).waitFor(); // 「보유 종목」이 뜬 직후에는 카운트업이 시작되기 전이라 ₩— 이다
   ok("포트폴리오에 보유 1개와 투자 원가가 보인다", /^₩[1-9]/.test(await kpi("투자 원가").innerText()), await kpi("투자 원가").innerText());
   await page.locator(".dashcard__ticker").filter({ hasText: TICKER }).waitFor({ timeout: 90_000 });
   ok("대시보드에 종목 카드가 있다", true);

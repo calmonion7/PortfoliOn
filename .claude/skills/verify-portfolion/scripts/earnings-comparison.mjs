@@ -34,6 +34,6 @@ await drive("earnings-comparison", "http://127.0.0.1:4370", async (t) => {
     });
     ok(`${width}: 표가 카드와 화면을 넘지 않는다`, box.page <= box.view && box.table[0] >= box.card[0] && box.table[1] <= box.card[1] && box.card[0] >= 0 && box.card[1] <= box.view, JSON.stringify(box));
     await table.evaluate((el) => el.scrollIntoView({ block: "center" }));
-    await snap(`${width}`, false); // 전체 캡처는 열린 상세를 닫을 때가 있다
+    await snap(`${width}`, false);
   }
 });
