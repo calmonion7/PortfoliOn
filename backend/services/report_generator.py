@@ -18,7 +18,7 @@ import yfinance as yf
 
 from services import market as mkt, indicators, scraper
 from services.market.format import _yf_val, _safe_pct
-from services.utils import sanitize as _sanitize
+from services.utils import infer_market, sanitize as _sanitize
 from services.db import execute, query
 import logging
 
@@ -240,9 +240,8 @@ def _self_multiple_outliers(self_row, history_values):
 
 
 def _infer_comp_market(ticker: str, parent_market: str, parent_exchange: str):
-    """티커 형식으로 마켓을 추론. 6자리 숫자 → KR, 그 외 → US."""
-    clean = ticker.upper().split('.')[0]
-    if clean.isdigit() and len(clean) == 6:
+    """티커 형식으로 마켓을 추론. 숫자로 시작하는 6자리 → KR, 그 외 → US."""
+    if infer_market(ticker.split('.')[0]) == "KR":
         exchange = parent_exchange if parent_market == "KR" else "KS"
         return "KR", exchange
     return "US", ""
