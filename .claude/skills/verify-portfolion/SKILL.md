@@ -49,6 +49,7 @@ node .claude/skills/verify-portfolion/scripts/<script>.mjs --out "$EVIDENCE_DIR/
 
 | 기능 | 스크립트 |
 |---|---|
+| [chart-axis](./features/chart-axis.md) | `chart-axis.mjs` |
 | [digest-events](./features/digest-events.md) | `digest-events.mjs` |
 | [earnings-comparison](./features/earnings-comparison.md) | `earnings-comparison.mjs` |
 | [global-search](./features/global-search.md) | `global-search.mjs` |

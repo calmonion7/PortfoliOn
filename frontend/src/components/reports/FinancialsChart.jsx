@@ -257,7 +257,7 @@ export default function FinancialsChart({ financials, financialsAnnual, market }
                 <LineChart data={data} margin={{ ...chartMargin, top: 18 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
                   <XAxis dataKey="period" tick={axisStyle} axisLine={false} tickLine={false} />
-                  <YAxis tickFormatter={fmtVal} tick={axisStyle} axisLine={false} tickLine={false} width={36} />
+                  <YAxis tickFormatter={fmtVal} tick={axisStyle} axisLine={false} tickLine={false} width="auto" />
                   <Tooltip content={makeTooltip(true)} />
                   <ReferenceLine y={0} stroke="var(--border)" />
                   <Line {...lineCfg} dataKey="revenue"    name="매출"    stroke="var(--data-2)">
@@ -366,7 +366,7 @@ export default function FinancialsChart({ financials, financialsAnnual, market }
                 <ComposedChart data={data} margin={chartMargin}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
                   <XAxis dataKey="period" tick={axisStyle} axisLine={false} tickLine={false} />
-                  <YAxis yAxisId="left"  tickFormatter={fmtVal} tick={axisStyle} axisLine={false} tickLine={false} width={36} />
+                  <YAxis yAxisId="left"  tickFormatter={fmtVal} tick={axisStyle} axisLine={false} tickLine={false} width="auto" />
                   {hasCoverage && (
                     <YAxis yAxisId="right" orientation="right" tickFormatter={v => `${v}x`} tick={axisStyle} axisLine={false} tickLine={false} width={32} />
                   )}
