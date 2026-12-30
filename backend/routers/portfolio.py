@@ -297,7 +297,7 @@ def update_stock(ticker: str, stock: StockUpdate, user_id: str = Depends(get_cur
     holdings = storage.get_holdings(user_id)
     h_idx = find_ticker_index(holdings, ticker)
     if h_idx is None:
-        raise errors.not_found(ticker)
+        raise errors.not_found(ticker, "holdings")
 
     holdings[h_idx] = {
         "ticker": ticker.upper(),
@@ -329,7 +329,7 @@ def delete_stock(ticker: str, user_id: str = Depends(get_current_user)):
     upper = ticker.upper()
     filtered = [h for h in holdings if h["ticker"].upper() != upper]
     if len(filtered) == len(holdings):
-        raise HTTPException(status_code=404, detail=f"{ticker} not found")
+        raise errors.not_found(ticker, "holdings")
     storage.save_holdings(user_id, filtered)
     cache_svc.invalidate_portfolio_caches(user_id)
 
@@ -345,6 +345,6 @@ def delete_stock(ticker: str, user_id: str = Depends(get_current_user)):
 def set_pin(ticker: str, pinned: bool = Body(..., embed=True), user_id: str = Depends(get_current_user)):
     """추적 종목(보유/관심 무관)의 고정핀 토글 — 리포트 목록에서 최상단 정렬용."""
     if not storage.set_pinned(user_id, ticker, pinned):
-        raise HTTPException(status_code=404, detail=f"{ticker} not found")
+        raise errors.not_found(ticker)
     cache_svc.invalidate_portfolio_caches(user_id)
     return {"ticker": ticker.upper(), "pinned": pinned}

@@ -199,6 +199,7 @@ def test_update_stock_not_in_holdings_returns_404():
             "ticker": "NFLX", "name": "내 이름", "quantity": 20, "avg_cost": 90.0
         })
     assert resp.status_code == 404
+    assert resp.json()["detail"] == "보유종목에 없는 종목입니다. (NFLX)"
     for m in (mock_save_holdings, mock_update_meta, mock_custom_name):
         m.assert_not_called()
 
@@ -230,6 +231,7 @@ def test_delete_nonexistent_ticker_returns_404():
     with patch("routers.portfolio.storage.get_holdings", return_value=[]):
         resp = client.delete("/api/portfolio/FAKE")
     assert resp.status_code == 404
+    assert resp.json()["detail"] == "보유종목에 없는 종목입니다. (FAKE)"
 
 
 def test_add_stock_triggers_report_when_no_snapshot():
@@ -350,6 +352,7 @@ def test_set_pin_returns_404_when_not_owned():
     with patch("routers.portfolio.storage.set_pinned", return_value=False):
         resp = client.patch("/api/portfolio/FAKE/pin", json={"pinned": True})
     assert resp.status_code == 404
+    assert resp.json()["detail"] == "목록에 없는 종목입니다. (FAKE)"
 
 
 def test_generate_with_consensus_backfills_via_pipeline():

@@ -187,6 +187,7 @@ def test_update_not_in_watchlist_returns_404():
          patch("routers.watchlist.storage.set_custom_name") as mock_custom_name:
         resp = client.put("/api/watchlist/NVDA", json={"ticker": "NVDA", "name": "내 이름"})
     assert resp.status_code == 404
+    assert resp.json()["detail"] == "관심종목에 없는 종목입니다. (NVDA)"
     mock_update_meta.assert_not_called()
     mock_custom_name.assert_not_called()
 
@@ -216,6 +217,7 @@ def test_delete_nonexistent_returns_404():
     with patch("routers.watchlist.storage.get_watchlist_tickers", return_value=[]):
         resp = client.delete("/api/watchlist/FAKE")
     assert resp.status_code == 404
+    assert resp.json()["detail"] == "관심종목에 없는 종목입니다. (FAKE)"
 
 
 def test_promote_moves_ticker_to_holdings():
@@ -245,6 +247,7 @@ def test_promote_nonexistent_returns_404():
         resp = client.post("/api/watchlist/FAKE/promote",
                            json={"quantity": 1, "avg_cost": 100.0})
     assert resp.status_code == 404
+    assert resp.json()["detail"] == "관심종목에 없는 종목입니다. (FAKE)"
 
 
 def test_promote_already_in_holdings_returns_400():

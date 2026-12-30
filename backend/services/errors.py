@@ -2,7 +2,8 @@ from fastapi import HTTPException
 
 
 def not_found(ticker: str, context: str = "") -> HTTPException:
-    detail = f"{ticker} not found" + (f" in {context}" if context else "")
+    where = {"holdings": "보유종목", "watchlist": "관심종목"}.get(context, "목록")
+    detail = f"{where}에 없는 종목입니다. ({ticker})"
     return HTTPException(status_code=404, detail=detail)
 
 
