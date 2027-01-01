@@ -1,4 +1,4 @@
-// 리포트 상세 「지표 → 재무·수주」 실적 그래프와 「히스토리」 목표가 그래프의 금액 눈금이 360·1280 폭에서 잘리지 않는지 본다. launch-local.sh 로 띄운 것에서만 쓴다(리포트 상세는 바깥을 부를 수 있다).
+// 리포트 상세 「지표 → 재무·수주」 실적 그래프와 「히스토리」 목표가 그래프의 금액 눈금과 실적 그래프의 증감률 글자가 360·1280 폭에서 잘리지 않는지 본다. launch-local.sh 로 띄운 것에서만 쓴다(리포트 상세는 바깥을 부를 수 있다).
 // ZZCHECK 는 미국 종목이라 브라우저에서 상세·목록 응답에 시장과 지어낸 실적을 끼워 넣고, 히스토리는 지어낸 응답으로 채운다.
 // 사용:  BASE·PORTFOLION_TEST_PASSWORD 는 instance.env 의 값. node .claude/skills/verify-portfolion/scripts/chart-axis.mjs --out <캡처 폴더>
 import { drive, TICKER } from "./lib.mjs";
@@ -8,17 +8,19 @@ const rows = (periods, values, unit) => periods.map((period, i) => {
   const [revenue, operating_income, net_income, fcf] = values[i].map((v) => v * unit);
   return { period, revenue, operating_income, net_income, fcf };
 });
-const YEARS = ["2025", "2024", "2023"], QUARTERS = ["25.09", "25.06", "25.03"];
+const YEARS = ["2025", "2024", "2023"], QUARTERS = ["2025-09", "2025-06", "2025-03"];
+// 국내 분기는 가장 많을 때가 6개다
+const KR_QUARTERS = [...QUARTERS, "2024-12", "2024-09", "2024-06"];
 // 원. 매출은 최대 1조, 가장 오래된 것 하나는 적자
 const KR = {
   market: "KR",
   financials_annual: rows(YEARS, [[10000, 1200, 900, 800], [8200, 700, 500, -300], [6100, -1500, -1800, 400]], 1e8),
-  financials: rows(QUARTERS, [[10000, 1100, 800, 200], [7400, 600, 400, 100], [5200, -1400, -1600, -200]], 1e8),
+  financials: rows(KR_QUARTERS, [[10000, 1100, 800, 200], [7400, 600, 400, 100], [5200, -1400, -1600, -200], [6800, 900, 700, 150], [6000, 500, 300, 80], [5500, 450, 250, 60]], 1e8),
 };
-// 원. 눈금이 조·억의 소수점 값에 걸린다. 매출은 최대 1.38조, FCF 는 최대 2.9억
+// 원. 눈금이 조·억의 소수점 값에 걸린다. 매출은 최대 1.38조, FCF 는 최대 2.9억. 최신 연간 영업이익의 증감률은 네 자리(+1242.9%)
 const KR_DECIMAL = {
   market: "KR",
-  financials_annual: rows(YEARS, [[13800, 1200, 900, 2.9], [12000, 700, 500, 1.2], [10000, 600, 400, 0.8]], 1e8),
+  financials_annual: rows(YEARS, [[13800, 9400, 900, 2.9], [12000, 700, 500, 1.2], [10000, 600, 400, 0.8]], 1e8),
   financials: rows(QUARTERS, [[13800, 1100, 800, 2.9], [12000, 600, 400, 1.2], [10000, 500, 300, 0.8]], 1e8),
 };
 // 달러. FCF 는 최대 250B
@@ -68,22 +70,38 @@ await drive("chart-axis", "http://127.0.0.1:4370", async (t) => {
     await page.getByRole("button", { name: "재무·수주", exact: true }).click();
   };
   const charts = page.locator(".recharts-wrapper > svg");
-  /** 눈금 글자와, 그 가운데 그림 왼쪽·오른쪽 밖으로 나간 것. 그림(svg)은 밖으로 나간 글자를 넘침 없이 잘라 버린다 */
+  /** 그림 왼쪽·오른쪽 밖으로 나간 글자. 그림(svg)은 밖으로 나간 글자를 넘침 없이 잘라 버린다 */
+  const cutOff = (svg, selector) => svg.evaluate((el, selector) => {
+    const box = el.getBoundingClientRect();
+    return [...el.querySelectorAll(selector)].flatMap((n) => {
+      const b = n.getBoundingClientRect();
+      return b.left < box.left - 1 || b.right > box.right + 1 ? [`${n.textContent} [${(b.left - box.left).toFixed(1)}, ${(b.right - box.left).toFixed(1)}] / ${box.width}`] : [];
+    });
+  }, selector);
+  /** 눈금 글자와, 그 가운데 잘린 것 */
   const ticks = async (svg) => {
     await svg.locator("text.recharts-cartesian-axis-tick-value").first().waitFor();
     await svg.evaluate((el) => Promise.all(el.closest(".anim-fade-up").getAnimations().map((a) => a.finished))); // 나타나는 도중에는 크기가 다르다
     await page.waitForTimeout(1800); // 자동 너비는 글자를 그려 잰 뒤에 정해지고, 선은 1.5초 동안 그려진다(캡처에 다 남게)
-    return svg.evaluate((el) => {
-      const box = el.getBoundingClientRect();
-      const all = [...el.querySelectorAll("text.recharts-cartesian-axis-tick-value")];
-      return {
-        all: all.map((n) => n.textContent),
-        cut: all.flatMap((n) => {
-          const b = n.getBoundingClientRect();
-          return b.left < box.left - 1 || b.right > box.right + 1 ? [`${n.textContent} [${(b.left - box.left).toFixed(1)}, ${(b.right - box.left).toFixed(1)}] / ${box.width}`] : [];
-        }),
-      };
+    const tick = "text.recharts-cartesian-axis-tick-value";
+    return { all: await svg.locator(tick).allTextContents(), cut: await cutOff(svg, tick) };
+  };
+  /** 실적 그래프의 증감률 글자, 그 가운데 잘린 것, 같은 선의 이웃끼리 겹친 것. ticks 로 다 그려진 뒤에 부른다 */
+  const changes = async (svg) => {
+    await svg.locator("text", { hasText: /^[+-]\d+\.\d%$/ }).first().waitFor(); // 선이 다시 그려지는 동안에는 증감률 글자가 없다
+    const found = await svg.evaluate((el) => {
+      const texts = [...el.querySelectorAll("text")].filter((n) => /^[+-]\d+\.\d%$/.test(n.textContent));
+      texts.forEach((n) => n.setAttribute("data-chg", ""));
+      // 선마다 글자 색(올랐으면 위, 내렸으면 아래)이 섞이므로 색이 아니라 LabelList 묶음으로 선을 가른다
+      const lines = new Map();
+      texts.forEach((n) => lines.set(n.parentNode, [...(lines.get(n.parentNode) ?? []), n]));
+      const overlap = [...lines.values()].flatMap((line) => line.slice(1).flatMap((n, i) => {
+        const a = line[i].getBoundingClientRect(), b = n.getBoundingClientRect();
+        return a.right > b.left && a.bottom > b.top && b.bottom > a.top ? [`${line[i].textContent} | ${n.textContent} (${(a.right - b.left).toFixed(1)}px)`] : [];
+      }));
+      return { all: texts.map((n) => n.textContent), lines: lines.size, overlap };
     });
+    return { ...found, cut: await cutOff(svg, "text[data-chg]") };
   };
   const fits = async (label) => {
     const wide = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
@@ -103,6 +121,12 @@ await drive("chart-axis", "http://127.0.0.1:4370", async (t) => {
       const seen = await ticks(charts.first());
       ok(`${label}: 네 자리 억 눈금과 음수 억 눈금이 있다`, seen.all.some((v) => /^\d{4}억$/.test(v)) && seen.all.some((v) => /^-\d+억$/.test(v)), seen.all.join(" "));
       ok(`${label}: 축 글자가 잘리지 않는다`, seen.cut.length === 0, seen.cut.join(" / "));
+      const chg = await changes(charts.first());
+      ok(`${label}: 매출·영업이익 증감률 글자가 있고 잘리지 않는다`, chg.lines === 2 && chg.cut.length === 0, `${chg.all.join(" ")} / ${chg.cut.join(" / ")}`);
+      if (name === "분기") {
+        ok(`${label}: 마지막 증감률 +35.1% 가 있다`, chg.all.includes("+35.1%"), chg.all.join(" "));
+        ok(`${label}: 같은 선의 이웃한 증감률 글자가 겹치지 않는다`, chg.overlap.length === 0, chg.overlap.join(" / "));
+      }
       await fits(label);
       await charts.first().evaluate((el) => el.scrollIntoView({ block: "center" }));
       await snap(`${width}-${step}-${name}`, false);
@@ -120,6 +144,11 @@ await drive("chart-axis", "http://127.0.0.1:4370", async (t) => {
       ok(`${label}: 소수점 눈금이 있다`, seen.all.some((v) => decimal.test(v)), seen.all.join(" "));
       ok(`${label}: 같은 눈금 글자가 겹치지 않는다`, new Set(seen.all).size === seen.all.length, seen.all.join(" "));
       ok(`${label}: 축 글자가 잘리지 않는다`, seen.cut.length === 0, seen.cut.join(" / "));
+      if (name === "실적") {
+        const chg = await changes(chart);
+        ok(`${label}: 네 자리 증감률 +1242.9% 가 있다`, chg.all.includes("+1242.9%"), chg.all.join(" "));
+        ok(`${label}: 증감률 글자가 잘리지 않는다`, chg.cut.length === 0, chg.cut.join(" / "));
+      }
       await fits(label);
       await chart.evaluate((el) => el.scrollIntoView({ block: "center" }));
       await snap(`${width}-decimal-${name}`, false);

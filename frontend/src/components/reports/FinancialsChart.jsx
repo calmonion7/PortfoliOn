@@ -178,11 +178,13 @@ export default function FinancialsChart({ financials, financialsAnnual, market }
 
   // 차트 라벨: % 변화율 (데이터 포인트 위에 표시)
   // LabelList는 dataKey에 해당하는 값을 value로 전달
-  const PctLabel = () => ({ x, y, value, index }) => {
+  // 마지막 점은 그림 오른쪽 끝에 가까워, 점 가운데에 두면 % 가 밖으로 나가 잘린다 → 글자 끝을 그림 끝에 맞춘다
+  const PctLabel = (lastIndex) => ({ x, y, value, index }) => {
     if (index === 0 || value == null) return null
     const pos = value >= 0
+    const last = index === lastIndex
     return (
-      <text x={x} y={y - 10} textAnchor="middle" fontSize={8} fill={pos ? 'var(--up)' : 'var(--down)'}>
+      <text x={last ? x + chartMargin.right : x} y={y - 10} textAnchor={last ? 'end' : 'middle'} fontSize={8} fill={pos ? 'var(--up)' : 'var(--down)'}>
         {pos ? '+' : ''}{value.toFixed(1)}%
       </text>
     )
@@ -261,10 +263,10 @@ export default function FinancialsChart({ financials, financialsAnnual, market }
                   <Tooltip content={makeTooltip(true)} />
                   <ReferenceLine y={0} stroke="var(--border)" />
                   <Line {...lineCfg} dataKey="revenue"    name="매출"    stroke="var(--data-2)">
-                    <LabelList dataKey="rev_chg_pct" content={PctLabel()} />
+                    <LabelList dataKey="rev_chg_pct" content={PctLabel(data.length - 1)} />
                   </Line>
                   <Line {...lineCfg} dataKey="op_income"  name="영업이익" stroke="var(--data-5)">
-                    <LabelList dataKey="op_chg_pct" content={PctLabel()} />
+                    <LabelList dataKey="op_chg_pct" content={PctLabel(data.length - 1)} />
                   </Line>
                   {hasNetIncome && (
                     <Line {...lineCfg} dataKey="net_income" name="순이익" stroke="var(--data-3)" strokeDasharray="4 2" />
