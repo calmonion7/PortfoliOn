@@ -252,7 +252,7 @@ export default function Reports({ initialTicker = null, navKey = null }) {
         tabEntries={tabEntries}
       />
     </div>
-    {/* 딥링크 안내(task#378) — 사이드바·우측 패널 **밖**에 둔다. ≤640px 목록 뷰는 `.reports-main`을
+    {/* 딥링크 안내(task#378) — 사이드바·우측 패널 **밖**에 둔다. ≤768px 목록 뷰는 `.reports-main`을
         `display:none`으로 숨기므로(pc.css) 우측 패널 안에 두면 모바일에서 통째로 안 보인다(uat215 실측). */}
     {view === 'list' && deepNotice && (
       <div ref={deepNoticeRef} role="status" data-testid="deeplink-notice" data-kind={deepNotice.kind}

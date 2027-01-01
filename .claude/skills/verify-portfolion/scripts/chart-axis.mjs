@@ -53,7 +53,7 @@ await drive("chart-axis", "http://127.0.0.1:4370", async (t) => {
   const openDetail = async () => {
     await page.goto(`${BASE}/reports`);
     await tab("관심").click();
-    // 640px 이하에서는 카드 대신 목록이 보인다
+    // 768px 이하에서는 카드 대신 목록이 보인다
     await page.locator(".stock-card, .report-item").filter({ hasText: TICKER }).filter({ visible: true }).click();
   };
   const open = async () => {

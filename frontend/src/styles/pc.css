@@ -277,7 +277,7 @@
 /* 필터를 사이드바·메인에서 빼 단일 호스트로 1벌만 렌더 (DOM 중복 제거) */
 .reports-filters { margin-bottom: 8px; }
 /* 모바일 상세뷰는 기존대로 필터 미노출 (사이드바 숨김 + 상세만) */
-@media (max-width: 640px) {
+@media (max-width: 768px) {
   .reports-filters[data-view="detail"] { display: none; }
 }
 /* 카운트 보조표기 (전역 .tab-btn 불변) */
@@ -335,7 +335,7 @@
 }
 .sc-act-btn:hover { color: var(--text); border-color: var(--accent); }
 
-@media (max-width: 640px) {
+@media (max-width: 768px) {
   .reports-layout { display: block; height: auto; }
   .reports-sidebar { width: 100%; border-right: none; padding-right: 0; overflow-y: visible; }
   .reports-main { width: 100%; overflow-x: hidden; }
@@ -344,7 +344,7 @@
   .report-item { padding: 10px 8px !important; min-height: 44px; align-items: center; }
 }
 
-@media (min-width: 641px) {
+@media (min-width: 769px) {
   .reports-layout[data-view="list"] .reports-sidebar { display: none; }
 }
 
