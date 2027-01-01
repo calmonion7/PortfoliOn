@@ -129,6 +129,25 @@ def test_comp_valuation_us_nan_infinity_become_none():
     assert result == {"per": None, "pbr": None, "psr": None, "ev_ebitda": None, "rd_intensity": None}
 
 
+def test_comp_valuation_us_dotted_ticker_asks_yahoo_symbol():
+    """BRK.B는 야후 표기 BRK-B로 물어야 경쟁사 지표가 채워진다."""
+    calls = []
+
+    def _fake_ticker(sym):
+        calls.append(sym)
+        if sym == "BRK-B":
+            return MagicMock(info={
+                "trailingPE": 20.0, "priceToBook": 5.0,
+                "priceToSalesTrailing12Months": 8.5, "enterpriseToEbitda": 22.1,
+            })
+        return MagicMock(info={})
+
+    with patch("services.report_generator.yf.Ticker", side_effect=_fake_ticker):
+        result = rg._comp_valuation("BRK.B", "US")
+    assert result == {"per": 20.0, "pbr": 5.0, "psr": 8.5, "ev_ebitda": 22.1, "rd_intensity": None}
+    assert calls == ["BRK-B"]
+
+
 def test_comp_valuation_kr_ttm_revenue_complete_4_quarters():
     data = [
         {"key": "4", "revenue": 100_000, "per": 12.0, "pbr": 1.5},
