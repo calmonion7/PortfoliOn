@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import api from '../../api'
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
-import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError } from './marketUtils.jsx'
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
+import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, DateGrid } from './marketUtils.jsx'
 
 export default function CommoditiesSection() {
   const [open, setOpen] = useState(false)
@@ -61,7 +61,7 @@ export default function CommoditiesSection() {
               <div className="sub">{label} 추이 (1년)</div>
               <ResponsiveContainer width="100%" height={140}>
                 <LineChart data={h} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <DateGrid />
                   <XAxis dataKey="date" tick={{ fontSize: 9, fill: 'var(--text-3)' }}
                          tickFormatter={v => v.slice(5)} interval="preserveStartEnd" minTickGap={16} />
                   <YAxis tick={{ fontSize: 9, fill: 'var(--text-3)' }} domain={['auto', 'auto']} width={40} />

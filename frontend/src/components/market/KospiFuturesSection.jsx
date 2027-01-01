@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import api from '../../api'
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
-import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, EmptyNote } from './marketUtils.jsx'
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
+import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, EmptyNote, DateGrid } from './marketUtils.jsx'
 import { GlossaryText } from '../Glossary.jsx'
 
 export default function KospiFuturesSection() {
@@ -65,7 +65,7 @@ export default function KospiFuturesSection() {
           <div className="sub">일봉 종가 추이</div>
           <ResponsiveContainer width="100%" height={180}>
             <LineChart data={history} margin={{ top: 4, right: 16, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+              <DateGrid />
               <XAxis dataKey="date" tick={{ fontSize: 10, fill: 'var(--text-3)' }}
                      tickFormatter={v => v.slice(5)} interval="preserveStartEnd" minTickGap={16} />
               <YAxis tick={{ fontSize: 10, fill: 'var(--text-3)' }} domain={['auto', 'auto']} width={52} />

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import api from '../../api'
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
-import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError } from './marketUtils.jsx'
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
+import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, DateGrid } from './marketUtils.jsx'
 
 // CNN Fear & Greed rating → 한글 라벨 + 전용색(SupplyBadge 패턴: success/danger Badge 변형은
 // --up(빨강)/--down(파랑) KR 가격색에 물려있어 금지, 여기선 --color-success/--color-error 등
@@ -88,7 +88,7 @@ export default function FearGreedSection() {
           <div className="sub">추이 (최근 60일)</div>
           <ResponsiveContainer width="100%" height={180}>
             <LineChart data={history} margin={{ top: 4, right: 16, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+              <DateGrid />
               <XAxis dataKey="date" tick={{ fontSize: 10, fill: 'var(--text-3)' }}
                      tickFormatter={v => v.slice(5)} interval="preserveStartEnd" minTickGap={16} />
               <YAxis tick={{ fontSize: 10, fill: 'var(--text-3)' }} domain={[0, 100]} width={28} />

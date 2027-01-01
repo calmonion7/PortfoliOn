@@ -1,4 +1,4 @@
-// 「시장지표」 카드 13개의 차트에서 X축 날짜가 360·390·1280 폭에서 겹치거나 잘리지 않고 처음과 끝 날짜를 보이는지 본다. launch-local.sh 로 띄운 것에서만 쓴다.
+// 「시장지표」 카드 13개의 차트에서 X축 날짜가 360·390·1280 폭에서 겹치거나 잘리지 않고 처음과 끝 날짜를 보이는지, 세로 점선이 날짜 자리와 맞는지 본다. launch-local.sh 로 띄운 것에서만 쓴다.
 // 전용 DB 에는 시장 자료가 없고 서버는 바깥에 물으므로, /api/market/ 는 브라우저에서 모두 지어낸 응답으로 막는다.
 // 사용:  BASE·PORTFOLION_TEST_PASSWORD 는 instance.env 의 값. node .claude/skills/verify-portfolion/scripts/market-date-axis.mjs --out <캡처 폴더>
 import { drive } from "./lib.mjs";
@@ -65,11 +65,19 @@ const CARDS = {
 };
 
 await drive("market-date-axis", "http://127.0.0.1:4370", async ({ BASE, page, ok, snap, enter }) => {
+  let down = ""; // 실패로 답할 자료
   await page.route(/\/api\/market\//, (r) => {
-    const json = REPLIES[new URL(r.request().url()).pathname.split("/").pop()];
+    const name = new URL(r.request().url()).pathname.split("/").pop(), json = name !== down && REPLIES[name];
     return r.fulfill(json ? { json } : { status: 500, json: { detail: "지어낸 실패" } });
   });
   await page.emulateMedia({ reducedMotion: "reduce" }); // 카드는 화면에 들어올 때 나타난다. 캡처에 다 남게
+
+  // 끝 날짜의 글자는 안쪽으로 밀릴 수 있다. 점선은 글자가 아니라 날짜마다 축에 그은 짧은 눈금 선과 견준다
+  const marks = (els) => els.map((box) => {
+    const xs = (group) => [...box.querySelectorAll(`.recharts-wrapper > .recharts-surface ${group} line`)].map((l) => +l.getAttribute("x1")).sort((a, b) => a - b);
+    return { ticks: xs(".recharts-xAxis-tick-lines"), grid: xs(".recharts-cartesian-grid-vertical") };
+  });
+  const level = ({ ticks, grid }) => ticks.length > 0 && ticks.length === grid.length && ticks.every((x, i) => Math.abs(x - grid[i]) <= 1);
 
   const cardOf = (title) => page.locator(".reveal", { has: page.locator(`.mkt-title:text-is("${title}")`) });
   const check = async (width, title) => {
@@ -92,13 +100,25 @@ await drive("market-date-axis", "http://127.0.0.1:4370", async ({ BASE, page, ok
         cut: row.filter((r) => r.left < left - 0.5 || r.right > right + 0.5 || r.bottom > pic.bottom + 0.5).map((r) => r.text),
       };
     }));
+    // 점선은 날짜가 정해진 뒤에 그려진다. 자리가 잡히기를 잠깐 기다리고, 그래도 어긋나면 아래에서 실패한다
+    let lines = await boxes.evaluateAll(marks);
+    for (let i = 0; i < 20 && !lines.every(level); i++) { await page.waitForTimeout(100); lines = await boxes.evaluateAll(marks); }
     const all = (f) => charts.length > 0 && charts.every(f), say = (f) => charts.map((c, i) => `${c.sub}: ${f(c, i)}`).join(" / ");
     ok(`${label}: 차트 ${want.length}개를 찾았다`, charts.length === want.length && want.every(([sub], i) => charts[i].sub.startsWith(sub)), charts.map((c) => c.sub).join(" / ") || "없음");
     ok(`${label}: 날짜가 2개 이상이다`, all((c) => c.n >= 2), say((c) => c.n));
     ok(`${label}: 이웃 날짜 사이가 2px 이상이다`, all((c) => c.gap >= 2), say((c) => `${c.n}개, 가장 좁은 사이 ${c.gap}px`));
     ok(`${label}: 첫 날짜와 마지막 날짜가 자료의 처음·끝이다`, all((c, i) => c.ends === want[i]?.[1]), say((c, i) => `${c.ends} ≠ ${want[i]?.[1]}`));
     ok(`${label}: 날짜가 그림 밖으로 잘리지 않는다`, all((c) => c.cut.length === 0), say((c) => c.cut.join(" ") || "-"));
+    ok(`${label}: 세로 점선이 날짜 자리와 맞다`, all((_, i) => level(lines[i])), say((_, i) => level(lines[i]) ? "-" : `날짜 ${lines[i].ticks.map(Math.round).join("·")} 점선 ${lines[i].grid.map(Math.round).join("·")}`));
     console.log(`  ${say((c) => `날짜 ${c.n}개, 가장 좁은 사이 ${c.gap}px`)}`);
+  };
+  /** 펼친 채로 폭을 바꾸고, 그려져 있던 그림이 모두 새 폭에 들어갈 때까지 기다린다 */
+  const resize = async (width) => {
+    await page.setViewportSize({ width, height: 14000 });
+    await page.waitForFunction(() => {
+      const pics = [...document.querySelectorAll(".chartbox .recharts-wrapper > .recharts-surface")];
+      return pics.length > 0 && pics.every((svg) => Math.abs(svg.getBoundingClientRect().width - svg.closest(".recharts-responsive-container").getBoundingClientRect().width) <= 1);
+    });
   };
   const fits = async (width) => {
     const wide = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
@@ -125,5 +145,21 @@ await drive("market-date-axis", "http://127.0.0.1:4370", async ({ BASE, page, ok
       await check("360 다시 펼침", "주요 지수");
       await fits("360 다시 펼침");
     }
+  }
+
+  // 펼친 채로 폭을 줄인다. 768 을 넘나들면 화면 틀이 바뀌어 카드가 접히고 「주요 지수」만 펼쳐진다
+  await resize(900);
+  for (const title of Object.keys(CARDS)) await check("1280→900", title);
+  await resize(360);
+  await check("1280→360", "주요 지수");
+
+  // 라이브러리가 글자를 잰 크기는 앞에 그린 차트의 것이 남는다. 새로 연 화면에서 월별 차트를 가장 먼저 그려 본다
+  const first = "고용 조사 격차 (미국)";
+  for (const [width, fail] of [[390, ""], [360, "indices"], [390, "indices"], [1280, "indices"]]) {
+    down = fail;
+    await page.setViewportSize({ width, height: 14000 });
+    await page.goto(`${BASE}/market/indicators`);
+    await cardOf(first).getByRole("button").first().click();
+    await check(`${width} 먼저 펼침${fail && ", 지수 실패"}`, first);
   }
 });

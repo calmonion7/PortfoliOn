@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import api from '../../api'
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
-import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, EmptyNote } from './marketUtils.jsx'
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
+import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, EmptyNote, DateGrid } from './marketUtils.jsx'
 import { GlossaryText } from '../Glossary.jsx'
 
 export default function MacroSignalsSection() {
@@ -102,7 +102,7 @@ export default function MacroSignalsSection() {
             <div className="sub">{label} (3년)</div>
             <ResponsiveContainer width="100%" height={180}>
               <LineChart data={hist} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                <DateGrid />
                 <XAxis dataKey="date" tick={{ fontSize: 9, fill: 'var(--text-3)' }}
                        tickFormatter={v => v.slice(0, 7)} interval="preserveStartEnd" minTickGap={16} />
                 <YAxis tick={{ fontSize: 9, fill: 'var(--text-3)' }} domain={['auto', 'auto']} width={40} />
