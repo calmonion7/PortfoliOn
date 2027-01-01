@@ -90,7 +90,7 @@ export default function FearGreedSection() {
             <LineChart data={history} margin={{ top: 4, right: 16, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
               <XAxis dataKey="date" tick={{ fontSize: 10, fill: 'var(--text-3)' }}
-                     tickFormatter={v => v.slice(5)} interval={Math.floor(history.length / 6)} />
+                     tickFormatter={v => v.slice(5)} interval="preserveStartEnd" minTickGap={16} />
               <YAxis tick={{ fontSize: 10, fill: 'var(--text-3)' }} domain={[0, 100]} width={28} />
               <Tooltip contentStyle={{ background: 'var(--bg-elev)', border: '1px solid var(--border)', fontSize: 12 }}
                        labelStyle={{ color: 'var(--text-3)' }} />

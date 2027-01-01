@@ -63,7 +63,7 @@ export default function CommoditiesSection() {
                 <LineChart data={h} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis dataKey="date" tick={{ fontSize: 9, fill: 'var(--text-3)' }}
-                         tickFormatter={v => v.slice(5)} interval={Math.floor(h.length / 4)} />
+                         tickFormatter={v => v.slice(5)} interval="preserveStartEnd" minTickGap={16} />
                   <YAxis tick={{ fontSize: 9, fill: 'var(--text-3)' }} domain={['auto', 'auto']} width={40} />
                   <Tooltip contentStyle={{ background: 'var(--bg-elev)', border: '1px solid var(--border)', fontSize: 11 }}
                            labelStyle={{ color: 'var(--text-3)' }} />

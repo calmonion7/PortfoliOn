@@ -100,7 +100,7 @@ export default function LaborSurveySection() {
           <LineChart data={chartData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
             <XAxis dataKey="date" tick={{ fontSize: 9, fill: 'var(--text-3)' }}
-                   tickFormatter={v => v.slice(0, 7)} interval={Math.floor(chartData.length / 6)} />
+                   tickFormatter={v => v.slice(0, 7)} interval="preserveStartEnd" minTickGap={16} />
             {SURVEYS.map(({ key, axis }) => (
               <YAxis key={axis} yAxisId={axis} orientation={axis} tick={{ fontSize: 9, fill: 'var(--text-3)' }}
                      domain={['auto', 'auto']} width={48} tickFormatter={v => v.toLocaleString()} />

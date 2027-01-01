@@ -54,7 +54,7 @@ export default function FxSection() {
             <LineChart data={usdkrwHistory} margin={{ top: 4, right: 16, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
               <XAxis dataKey="date" tick={{ fontSize: 10, fill: 'var(--text-3)' }}
-                     tickFormatter={v => v.slice(5)} interval={Math.floor(usdkrwHistory.length / 6)} />
+                     tickFormatter={v => v.slice(5)} interval="preserveStartEnd" minTickGap={16} />
               <YAxis tick={{ fontSize: 10, fill: 'var(--text-3)' }} domain={['auto', 'auto']} width={48} />
               <Tooltip contentStyle={{ background: 'var(--bg-elev)', border: '1px solid var(--border)', fontSize: 12 }}
                        labelStyle={{ color: 'var(--text-3)' }} />
