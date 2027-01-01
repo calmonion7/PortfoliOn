@@ -1,4 +1,4 @@
-// 「시장지표」 카드 13개의 차트에서 X축 날짜가 360·390·1280 폭에서 겹치거나 잘리지 않고 처음과 끝 날짜를 보이는지, 세로 점선이 날짜 자리와 맞는지 본다. launch-local.sh 로 띄운 것에서만 쓴다.
+// 「시장지표」 카드 13개의 차트에서 X축 날짜가 360·390·1280 폭에서 겹치거나 잘리지 않고 처음과 끝 날짜를 보이는지, 세로 점선이 날짜 자리와 맞는지, 선이 끊기지 않고 끝까지 이어지는지 본다. launch-local.sh 로 띄운 것에서만 쓴다.
 // 전용 DB 에는 시장 자료가 없고 서버는 바깥에 물으므로, /api/market/ 는 브라우저에서 모두 지어낸 응답으로 막는다.
 // 사용:  BASE·PORTFOLION_TEST_PASSWORD 는 instance.env 의 값. node .claude/skills/verify-portfolion/scripts/market-date-axis.mjs --out <캡처 폴더>
 import { drive } from "./lib.mjs";
@@ -81,6 +81,20 @@ await drive("market-date-axis", "http://127.0.0.1:4370", async ({ BASE, page, ok
   });
   const level = ({ ticks, grid }) => ticks.length > 0 && ticks.length === grid.length && ticks.every((x, i) => Math.abs(x - grid[i]) <= 1);
 
+  // stroke-dasharray 는 선과 공백의 길이를 번갈아 적은 것이다. 폭이 바뀐 뒤 옛 길이가 남으면 선이 끝나기 전에 긴 공백이 온다. 점선의 공백은 짧다
+  const torn = (els) => els.map((box) => {
+    const paths = [...box.querySelectorAll(".recharts-line-curve")];
+    return {
+      n: paths.length,
+      holes: paths.flatMap((path) => {
+        const total = path.getTotalLength(), dash = path.getAttribute("stroke-dasharray") || "", parts = dash.split(/[,\s]+/).map(parseFloat).filter((v) => v >= 0);
+        if (!parts.some((v) => v > 0)) return [];
+        for (let i = 0, at = 0; at < total - 1; i++) { if (i % 2 && parts[i % parts.length] > 20) return [`선 ${total.toFixed(1)}px 에 ${dash.slice(-30)}`]; at += parts[i % parts.length]; }
+        return [];
+      }),
+    };
+  });
+
   const cardOf = (title) => page.locator(".reveal", { has: page.locator(`.mkt-title:text-is("${title}")`) });
   const check = async (width, title) => {
     const card = cardOf(title), want = CARDS[title], label = `${width} ${title}`;
@@ -105,6 +119,7 @@ await drive("market-date-axis", "http://127.0.0.1:4370", async ({ BASE, page, ok
     // 점선은 날짜가 정해진 뒤에 그려진다. 자리가 잡히기를 잠깐 기다리고, 그래도 어긋나면 아래에서 실패한다
     let lines = await boxes.evaluateAll(marks);
     for (let i = 0; i < 20 && !lines.every(level); i++) { await page.waitForTimeout(100); lines = await boxes.evaluateAll(marks); }
+    const curves = await boxes.evaluateAll(torn);
     const all = (f) => charts.length > 0 && charts.every(f), say = (f) => charts.map((c, i) => `${c.sub}: ${f(c, i)}`).join(" / ");
     ok(`${label}: 차트 ${want.length}개를 찾았다`, charts.length === want.length && want.every(([sub], i) => charts[i].sub.startsWith(sub)), charts.map((c) => c.sub).join(" / ") || "없음");
     ok(`${label}: 날짜가 2개 이상이다`, all((c) => c.n >= 2), say((c) => c.n));
@@ -112,6 +127,7 @@ await drive("market-date-axis", "http://127.0.0.1:4370", async ({ BASE, page, ok
     ok(`${label}: 첫 날짜와 마지막 날짜가 자료의 처음·끝이다`, all((c, i) => c.ends === want[i]?.[1]), say((c, i) => `${c.ends} ≠ ${want[i]?.[1]}`));
     ok(`${label}: 날짜가 그림 밖으로 잘리지 않는다`, all((c) => c.cut.length === 0), say((c) => c.cut.join(" ") || "-"));
     ok(`${label}: 세로 점선이 날짜 자리와 맞다`, all((_, i) => level(lines[i])), say((_, i) => level(lines[i]) ? "-" : `날짜 ${lines[i].ticks.map(Math.round).join("·")} 점선 ${lines[i].grid.map(Math.round).join("·")}`));
+    ok(`${label}: 선이 끊기지 않고 끝까지 이어진다`, all((_, i) => curves[i].n > 0 && curves[i].holes.length === 0), say((_, i) => curves[i].holes.join(" ") || (curves[i].n ? "-" : "선이 없음")));
     console.log(`  ${say((c) => `날짜 ${c.n}개, 가장 좁은 사이 ${c.gap}px`)}`);
   };
   /** 펼친 채로 폭을 바꾸고, 그려져 있던 그림이 모두 새 폭에 들어갈 때까지 기다린다 */

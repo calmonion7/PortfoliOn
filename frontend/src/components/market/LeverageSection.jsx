@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react'
 import api from '../../api'
 import {
-  ComposedChart, Area, Line, XAxis, YAxis, CartesianGrid,
+  ComposedChart, Area, XAxis, YAxis, CartesianGrid,
   Tooltip, Legend, ResponsiveContainer,
 } from 'recharts'
-import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError } from './marketUtils.jsx'
+import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, Line } from './marketUtils.jsx'
 import { GlossaryRechartsLegend } from '../Glossary.jsx'
 
 // 가운뎃점 뒤에서는 keep-all 이어도 줄이 바뀐다. 한 덩어리로 묶어 둔다

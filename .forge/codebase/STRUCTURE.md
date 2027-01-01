@@ -328,10 +328,11 @@ frontend/
     │   ├── sketches/(13) 손그림 SVG 에셋 + 5섹션 아이콘 (index.js 배럴)
     │   └── recommendations/ RecCard
     │
-    ├── hooks/            (26 엔트리 = 훅 19 + `*.test.js` 7 — 그중 `*.race.test.js` 2)
+    ├── hooks/            (27 엔트리 = 훅 20 + `*.test.js` 7 — 그중 `*.race.test.js` 2)
     │                     useAuth · useAuthBootstrap · useBfcacheAuthGuard · useSwUpdateReload ·
     │                     useTheme · useIsMobile · useBodyScrollLock · useReveal · useCountUp ·
-    │                     usePriceFlash · usePortfolioData · useTrackedStocks · useReportList ·
+    │                     usePriceFlash · usePrefersReducedMotion · usePortfolioData · useTrackedStocks ·
+    │                     useReportList ·
     │                     useReportFilters · useReportGeneration · useStockManagement ·
     │                     **useEnrichOnDemand**(상세 진입 시 온디맨드 갱신 요청 + 유계 폴링, task#355) ·
     │                     **useTechIndex**(경량 기술 인덱스 — 모듈 캐시 + `ready`/`failed` 3상태) ·

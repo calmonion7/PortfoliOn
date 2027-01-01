@@ -850,7 +850,7 @@ Bearer로 붙인다. response 인터셉터의 401 처리는 **§2.4 참조**(반
 - 데이터 훅: `usePortfolioData`(목록 + `/portfolio/prices` 폴링 + 대시보드) ·
   `useTrackedStocks` · `useReportList` · `useReportFilters` · `useReportGeneration` ·
   `useStockManagement` · `useTechIndex` · `useEnrichOnDemand`.
-- 환경 훅: `useAuth` · `useTheme` · `useIsMobile` · `useBodyScrollLock` · `useReveal` ·
+- 환경 훅: `useAuth` · `useTheme` · `useIsMobile` · `usePrefersReducedMotion` · `useBodyScrollLock` · `useReveal` ·
   `useCountUp` · `usePriceFlash` · `useSwUpdateReload` · `useBfcacheAuthGuard` ·
   `useAuthBootstrap` · `useActiveChapter`.
 
