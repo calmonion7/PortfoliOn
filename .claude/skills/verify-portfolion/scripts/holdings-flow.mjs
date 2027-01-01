@@ -49,4 +49,14 @@ await drive("holdings-flow", "http://127.0.0.1:4370", async (t) => {
   ok("360px 에서 큰 금액이 화면을 옆으로 밀지 않는다", box.page <= 360 && box.scroll <= box.client, JSON.stringify(box));
   ok("360px 에서 큰 금액이 한 줄이다", box.height < 60, JSON.stringify(box));
   await snap("3-big-amount");
+
+  // 여는 도중에 좁혀도 좁은 틀이 나온다. 좁은 폭에서는 card(.stock-card) 대신 .report-item 이 보인다
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await page.goto(`${BASE}/reports`, { waitUntil: "commit" });
+  await page.setViewportSize({ width: 360, height: 740 });
+  const item = page.locator(".report-item").filter({ hasText: TICKER });
+  for (const [what, el] of [["상단 제목이", page.locator("header.appbar")], ["알약 메뉴가", page.locator(".seg")], ["종목이", item]]) {
+    ok(`여는 중에 360px 로 좁혀도 ${what} 보인다`, await el.waitFor().then(() => true, () => false));
+  }
+  await snap("4-narrowed-while-opening");
 });

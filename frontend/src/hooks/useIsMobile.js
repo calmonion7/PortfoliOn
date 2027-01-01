@@ -1,12 +1,15 @@
-import { useState, useEffect } from 'react'
+import { useSyncExternalStore } from 'react'
+
+const QUERY = '(max-width: 768px)'
+
+function subscribe(onChange) {
+  const mq = window.matchMedia(QUERY)
+  mq.addEventListener('change', onChange)
+  return () => mq.removeEventListener('change', onChange)
+}
+
+const getSnapshot = () => window.matchMedia(QUERY).matches
 
 export default function useIsMobile() {
-  const [isMobile, setIsMobile] = useState(() => window.innerWidth <= 768)
-  useEffect(() => {
-    const mq = window.matchMedia('(max-width: 768px)')
-    const handler = e => setIsMobile(e.matches)
-    mq.addEventListener('change', handler)
-    return () => mq.removeEventListener('change', handler)
-  }, [])
-  return isMobile
+  return useSyncExternalStore(subscribe, getSnapshot)
 }
