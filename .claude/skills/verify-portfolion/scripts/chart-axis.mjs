@@ -15,6 +15,12 @@ const KR = {
   financials_annual: rows(YEARS, [[10000, 1200, 900, 800], [8200, 700, 500, -300], [6100, -1500, -1800, 400]], 1e8),
   financials: rows(QUARTERS, [[10000, 1100, 800, 200], [7400, 600, 400, 100], [5200, -1400, -1600, -200]], 1e8),
 };
+// 원. 눈금이 조·억의 소수점 값에 걸린다. 매출은 최대 1.38조, FCF 는 최대 2.9억
+const KR_DECIMAL = {
+  market: "KR",
+  financials_annual: rows(YEARS, [[13800, 1200, 900, 2.9], [12000, 700, 500, 1.2], [10000, 600, 400, 0.8]], 1e8),
+  financials: rows(QUARTERS, [[13800, 1100, 800, 2.9], [12000, 600, 400, 1.2], [10000, 500, 300, 0.8]], 1e8),
+};
 // 달러. FCF 는 최대 250B
 const US = {
   market: "US",
@@ -100,6 +106,23 @@ await drive("chart-axis", "http://127.0.0.1:4370", async (t) => {
       await fits(label);
       await charts.first().evaluate((el) => el.scrollIntoView({ block: "center" }));
       await snap(`${width}-${step}-${name}`, false);
+    }
+
+    summary = KR_DECIMAL;
+    await open();
+    await page.getByText("📈 연간 실적 추이", { exact: true }).waitFor();
+    for (const [name, chart, decimal] of [
+      ["실적", charts.first(), /^\d+\.\d{1,2}조$/],
+      ["FCF", charts.filter({ has: page.locator(".recharts-bar") }), /^\d+\.\d{1,2}억$/],
+    ]) {
+      const label = `${width} 국내 소수점 ${name}`;
+      const seen = await ticks(chart);
+      ok(`${label}: 소수점 눈금이 있다`, seen.all.some((v) => decimal.test(v)), seen.all.join(" "));
+      ok(`${label}: 같은 눈금 글자가 겹치지 않는다`, new Set(seen.all).size === seen.all.length, seen.all.join(" "));
+      ok(`${label}: 축 글자가 잘리지 않는다`, seen.cut.length === 0, seen.cut.join(" / "));
+      await fits(label);
+      await chart.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await snap(`${width}-decimal-${name}`, false);
     }
 
     summary = KR;

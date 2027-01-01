@@ -14,8 +14,8 @@ export default function FinancialsChart({ financials, financialsAnnual, market }
     if (v == null) return '—'
     if (isKR) {
       const abs = Math.abs(v)
-      if (abs >= 1e12) return `${(v / 1e12).toFixed(0)}조`
-      if (abs >= 1e8)  return `${Math.round(v / 1e8)}억`
+      if (abs >= 1e12) return `${Number((v / 1e12).toFixed(2))}조`
+      if (abs >= 1e8)  return `${Number((v / 1e8).toFixed(2))}억`
       return Math.round(v).toLocaleString()
     }
     const abs = Math.abs(v)
