@@ -56,6 +56,8 @@ description: React 19 + plain CSS 프론트엔드의 시각·레이아웃·디�
 - 표준형: `ResponsiveContainer width="100%"` + **고정 숫자 height** → `CartesianGrid stroke="var(--border)"`
   → 축 `tick={{fontSize:10, fill:'var(--text-3)'}}` + 명시 `width` → `Tooltip contentStyle` 토큰
   → 밀집 계열 `dot={false}`. 기준 예 `components/market/VixSection.jsx`.
+- 날짜축을 폭에 맞춰 고르는(`interval="preserveStartEnd"`) 차트는 `CartesianGrid` 대신 `marketUtils.jsx`의
+  `DateGrid`를 쓴다 — `CartesianGrid`는 글자 크기를 모른 채 세로선을 따로 골라 날짜와 어긋난다.
 - **반지름은 `min(폭,높이)/2`로 캡된다** — 도넛을 키우려면 폭만 넓혀선 안 되고 `height`도 올려야 한다.
   그리고 **크기를 바꾸면 라벨 자동 임계값이 내려가 라벨 수가 늘어나므로**(outerR 130→164에서 370→497개)
   새로 등장하는 라벨의 넘침을 전수 재검증한다.

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import api from '../../api'
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
-import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, EmptyNote } from './marketUtils.jsx'
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
+import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, EmptyNote, DateGrid } from './marketUtils.jsx'
 import { GlossaryText } from '../Glossary.jsx'
 
 // 입력은 FRED 관례상 '천 명'(Thousands of Persons)이다 — marketUtils.jsx의 krFmt는
@@ -98,9 +98,9 @@ export default function LaborSurveySection() {
         <div className="sub">가계조사(좌) · 기업조사(우) — 이중축 오버레이</div>
         <ResponsiveContainer width="100%" height={220}>
           <LineChart data={chartData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+            <DateGrid />
             <XAxis dataKey="date" tick={{ fontSize: 9, fill: 'var(--text-3)' }}
-                   tickFormatter={v => v.slice(0, 7)} interval={Math.floor(chartData.length / 6)} />
+                   tickFormatter={v => v.slice(0, 7)} interval="preserveStartEnd" minTickGap={16} />
             {SURVEYS.map(({ key, axis }) => (
               <YAxis key={axis} yAxisId={axis} orientation={axis} tick={{ fontSize: 9, fill: 'var(--text-3)' }}
                      domain={['auto', 'auto']} width={48} tickFormatter={v => v.toLocaleString()} />

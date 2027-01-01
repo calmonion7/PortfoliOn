@@ -1,3 +1,4 @@
+import { CartesianGrid, useXAxisTicks } from 'recharts'
 import Skeleton from '../ui/Skeleton'
 import useReveal from '../../hooks/useReveal'
 import { SketchEmpty, SketchError, SketchUnderline } from '../sketches'
@@ -134,4 +135,11 @@ export function EmptyNote({ msg }) {
       <span style={{ color: 'var(--text-3)', fontSize: 13 }}>{msg}</span>
     </div>
   )
+}
+
+// 날짜축 차트의 점선. CartesianGrid 는 글자 크기를 모른 채 세로선 자리를 따로 골라, 글자 폭으로 날짜를 고르는 축과 어긋난다.
+// 그래서 축이 실제로 그린 눈금을 그대로 쓴다. verticalPoints 로 주면 눈금이 아직 없을 때 그 계산으로 돌아간다.
+export function DateGrid() {
+  const ticks = useXAxisTicks()
+  return <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" verticalCoordinatesGenerator={() => (ticks ?? []).map(t => t.coordinate)} />
 }

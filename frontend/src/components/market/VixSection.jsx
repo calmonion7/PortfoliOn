@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import api from '../../api'
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
-import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError } from './marketUtils.jsx'
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
+import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, DateGrid } from './marketUtils.jsx'
 
 export default function VixSection() {
   const [open, setOpen] = useState(false)
@@ -46,9 +46,9 @@ export default function VixSection() {
           <div className="sub">VIX 추이 (1년)</div>
           <ResponsiveContainer width="100%" height={180}>
             <LineChart data={history} margin={{ top: 4, right: 16, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+              <DateGrid />
               <XAxis dataKey="date" tick={{ fontSize: 10, fill: 'var(--text-3)' }}
-                     tickFormatter={v => v.slice(5)} interval={Math.floor(history.length / 6)} />
+                     tickFormatter={v => v.slice(5)} interval="preserveStartEnd" minTickGap={16} />
               <YAxis tick={{ fontSize: 10, fill: 'var(--text-3)' }} domain={['auto', 'auto']} width={36} />
               <Tooltip contentStyle={{ background: 'var(--bg-elev)', border: '1px solid var(--border)', fontSize: 12 }}
                        labelStyle={{ color: 'var(--text-3)' }} />

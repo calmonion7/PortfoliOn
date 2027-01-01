@@ -1,0 +1,165 @@
+// 「시장지표」 카드 13개의 차트에서 X축 날짜가 360·390·1280 폭에서 겹치거나 잘리지 않고 처음과 끝 날짜를 보이는지, 세로 점선이 날짜 자리와 맞는지 본다. launch-local.sh 로 띄운 것에서만 쓴다.
+// 전용 DB 에는 시장 자료가 없고 서버는 바깥에 물으므로, /api/market/ 는 브라우저에서 모두 지어낸 응답으로 막는다.
+// 사용:  BASE·PORTFOLION_TEST_PASSWORD 는 instance.env 의 값. node .claude/skills/verify-portfolion/scripts/market-date-axis.mjs --out <캡처 폴더>
+import { drive } from "./lib.mjs";
+
+const iso = (d) => d.toISOString().slice(0, 10);
+/** 2026-12-30 까지의 평일 n개 */
+const days = (n) => {
+  const out = [];
+  for (const d = new Date("2026-12-30T00:00:00Z"); out.length < n; d.setUTCDate(d.getUTCDate() - 1)) if (d.getUTCDay() % 6) out.unshift(iso(d));
+  return out;
+};
+/** 2026-12 까지의 달 n개. FRED 월간 자료처럼 매달 1일로 적는다 */
+const months = (n) => Array.from({ length: n }, (_, i) => iso(new Date(Date.UTC(2026, 12 - n + i, 1))));
+const line = (dates, from, step) => dates.map((date, i) => ({ date, value: +(from + i * step).toFixed(2) }));
+
+// 개수는 서버가 실제로 주는 길이에 맞춘다: 시세 1년, 선물 120봉, 심리 60일, 방향 신호 180일, FRED 3~9년
+const YEAR = days(260), FUTURES = days(120), MOOD = days(60), SIGNAL = days(180), DAILY3Y = days(780);
+const MONTHS3Y = months(36), FORMATION = months(82), LABOR = months(70), INFLATION = months(100);
+const price = (current) => ({ current, change_pct: 0.4, unit: "USD" });
+const survey = (from) => ({ history: line(LABOR, from, 90), latest: from + 6210, latest_date: LABOR.at(-1), change_12m: 1080 });
+const sector = (from) => ({ ma3: line(FORMATION, from, 20), latest_raw: from + 1650, latest_ma3: from + 1620, latest_date: FORMATION.at(-1), prev_raw: from + 1600 });
+const inflation = (from) => ({ history: line(INFLATION, from, 0.01), latest: from + 0.99, latest_date: INFLATION.at(-1) });
+const signal = (date, i) => ({ date, signal: ["bullish", "bearish", "neutral"][i % 3], composite_pct: [0.7, -0.8, 0.1][i % 3], band: 0.4, actual_close_pct: [0.5, -0.6, 0.2][i % 3], hit: true });
+const REPLIES = {
+  indices: { indices: { gspc: { current: 5777, change_pct: 0.4, history: line(YEAR, 5000, 3) } } },
+  "kospi-futures": { current: { price: 900, change_pct: 0.4, basis: 1.2, contract: "F 202703" }, history: FUTURES.map((date, i) => ({ date, close: 800 + i })) },
+  treasury: {
+    rates: Object.fromEntries(["3m", "5y", "10y", "30y"].map((k) => [k, { current: 4.2, change_bp: 1.5 }])),
+    history: { "3m": line(YEAR, 4.5, -0.003), "10y": line(YEAR, 4.1, 0.002) },
+  },
+  fx: { rates: { usdkrw: price(1390) }, history: { usdkrw: line(YEAR, 1330, 0.25) } },
+  vix: { current: 18.4, change: 0.3, history: line(YEAR, 14, 0.07) },
+  "fear-greed": { score: 52, rating: "neutral", previous_close: 50, history: line(MOOD, 30, 0.4) },
+  commodities: {
+    prices: { gold: price(2700), oil: price(72), copper: price(4.5) },
+    history: { gold: line(YEAR, 2400, 1.2), oil: line(YEAR, 66, 0.03), copper: line(YEAR, 4, 0.002) },
+  },
+  "econ-indicators": { cpi: line(MONTHS3Y, 305, 0.6), unemployment: line(MONTHS3Y, 3.7, 0.02) },
+  "macro-signals": { yield_curve: line(DAILY3Y, -0.5, 0.002), hy_spread: line(DAILY3Y, 3, 0.003), m2: line(MONTHS3Y, 20800, 40), fed_funds: line(DAILY3Y, 5.3, -0.002), signals: {} },
+  "trimmed-inflation": { core_pce: inflation(2), headline_pce: inflation(1.8), dallas_trimmed: inflation(2.3), cleveland_trimmed: inflation(2.6) },
+  "labor-surveys": { household: survey(156000), establishment: survey(150000) },
+  "business-formation": { information: sector(4000), professional: sector(12000) },
+  "kospi-signal": { current: { ...signal(SIGNAL.at(-1), 0), drivers: { sp500: 0.9, nasdaq: 1.1, usdkrw: -0.2, sox: 1.3 } }, history: SIGNAL.map(signal), hit_rate: 0.58, neutral: { total: 12, hit: 7 } },
+};
+
+/** 그리는 자료의 처음과 끝 날짜를 화면의 표기로 */
+const ends = (dates, from, to) => [dates[0], dates.at(-1)].map((d) => d.slice(from, to)).join("…");
+const DAY = ends(YEAR.slice(-252), 5), M36 = ends(MONTHS3Y, 0, 7), D780 = ends(DAILY3Y, 0, 7);
+/** 카드 이름 → 차트마다 [소제목의 앞부분, 처음…끝 날짜]. 카드에 차트가 더 있거나 덜 있으면 실패한다 */
+const CARDS = {
+  "주요 지수": [["S&P 500 추이", DAY]],
+  "코스피200 선물": [["일봉 종가 추이", ends(FUTURES, 5)]],
+  "미국 국채금리": [["3개월 / 10년 금리 추이", DAY]],
+  환율: [["USD/KRW 추이", DAY]],
+  "변동성지수 (VIX)": [["VIX 추이", DAY]],
+  "공포·탐욕지수 (Fear & Greed)": [["추이 (최근 60일)", ends(MOOD, 5)]],
+  원자재: [["금 추이", DAY], ["WTI 추이", DAY], ["구리 추이", DAY]],
+  "경제지표 (미국)": [["CPI", M36], ["실업률", M36]],
+  "매크로 신호 (미국)": [["장단기 금리차", D780], ["하이일드 스프레드", D780], ["M2 통화량", M36], ["연방기금금리", D780]],
+  "절사평균 물가 (미국)": [["전년동월비", ends(INFLATION, 0, 7)]],
+  "고용 조사 격차 (미국)": [["가계조사(좌)", ends(LABOR, 0, 7)]],
+  "신규 창업 신청 (미국)": [["정보", ends(FORMATION, 0, 7)], ["전문·과학·기술", ends(FORMATION, 0, 7)]],
+  "코스피 방향 신호": [["합성 신호 vs 실제", ends(SIGNAL.slice(-60), 5)]],
+};
+
+await drive("market-date-axis", "http://127.0.0.1:4370", async ({ BASE, page, ok, snap, enter }) => {
+  let down = ""; // 실패로 답할 자료
+  await page.route(/\/api\/market\//, (r) => {
+    const name = new URL(r.request().url()).pathname.split("/").pop(), json = name !== down && REPLIES[name];
+    return r.fulfill(json ? { json } : { status: 500, json: { detail: "지어낸 실패" } });
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" }); // 카드는 화면에 들어올 때 나타난다. 캡처에 다 남게
+
+  // 끝 날짜의 글자는 안쪽으로 밀릴 수 있다. 점선은 글자가 아니라 날짜마다 축에 그은 짧은 눈금 선과 견준다
+  const marks = (els) => els.map((box) => {
+    const xs = (group) => [...box.querySelectorAll(`.recharts-wrapper > .recharts-surface ${group} line`)].map((l) => +l.getAttribute("x1")).sort((a, b) => a - b);
+    return { ticks: xs(".recharts-xAxis-tick-lines"), grid: xs(".recharts-cartesian-grid-vertical") };
+  });
+  const level = ({ ticks, grid }) => ticks.length > 0 && ticks.length === grid.length && ticks.every((x, i) => Math.abs(x - grid[i]) <= 1);
+
+  const cardOf = (title) => page.locator(".reveal", { has: page.locator(`.mkt-title:text-is("${title}")`) });
+  const check = async (width, title) => {
+    const card = cardOf(title), want = CARDS[title], label = `${width} ${title}`;
+    const boxes = card.locator(".chartbox", { has: page.locator(".recharts-wrapper text") });
+    await boxes.nth(want.length - 1).waitFor().catch(() => {}); // 없으면 아래 단언이 카드 이름으로 실패한다
+    await page.evaluate(() => document.fonts.ready);
+    // 날짜는 클래스가 아니라 기하로 고른다: 그림 안 글자 가운데 가장 아래 행
+    const charts = await boxes.evaluateAll((els) => els.map((box) => {
+      const svg = box.querySelector(".recharts-wrapper > .recharts-surface");
+      const all = [...svg.querySelectorAll("text")].map((t) => ({ text: t.textContent, ...t.getBoundingClientRect().toJSON() })).filter((r) => r.width > 0);
+      const low = Math.max(...all.map((r) => r.top));
+      const row = all.filter((r) => low - r.top <= 2).sort((a, b) => a.left - b.left);
+      // 카드는 넘치는 것을 잘라 낸다. 그림이 카드보다 넓으면 보이는 끝은 카드의 끝이다
+      const pic = svg.getBoundingClientRect(), edge = box.closest(".reveal").getBoundingClientRect();
+      const left = Math.max(pic.left, edge.left), right = Math.min(pic.right, edge.right);
+      return {
+        sub: box.querySelector(".sub").textContent, n: row.length, ends: `${row[0].text}…${row.at(-1).text}`,
+        gap: +Math.min(...row.slice(1).map((r, i) => r.left - row[i].right)).toFixed(1),
+        cut: row.filter((r) => r.left < left - 0.5 || r.right > right + 0.5 || r.bottom > pic.bottom + 0.5).map((r) => r.text),
+      };
+    }));
+    // 점선은 날짜가 정해진 뒤에 그려진다. 자리가 잡히기를 잠깐 기다리고, 그래도 어긋나면 아래에서 실패한다
+    let lines = await boxes.evaluateAll(marks);
+    for (let i = 0; i < 20 && !lines.every(level); i++) { await page.waitForTimeout(100); lines = await boxes.evaluateAll(marks); }
+    const all = (f) => charts.length > 0 && charts.every(f), say = (f) => charts.map((c, i) => `${c.sub}: ${f(c, i)}`).join(" / ");
+    ok(`${label}: 차트 ${want.length}개를 찾았다`, charts.length === want.length && want.every(([sub], i) => charts[i].sub.startsWith(sub)), charts.map((c) => c.sub).join(" / ") || "없음");
+    ok(`${label}: 날짜가 2개 이상이다`, all((c) => c.n >= 2), say((c) => c.n));
+    ok(`${label}: 이웃 날짜 사이가 2px 이상이다`, all((c) => c.gap >= 2), say((c) => `${c.n}개, 가장 좁은 사이 ${c.gap}px`));
+    ok(`${label}: 첫 날짜와 마지막 날짜가 자료의 처음·끝이다`, all((c, i) => c.ends === want[i]?.[1]), say((c, i) => `${c.ends} ≠ ${want[i]?.[1]}`));
+    ok(`${label}: 날짜가 그림 밖으로 잘리지 않는다`, all((c) => c.cut.length === 0), say((c) => c.cut.join(" ") || "-"));
+    ok(`${label}: 세로 점선이 날짜 자리와 맞다`, all((_, i) => level(lines[i])), say((_, i) => level(lines[i]) ? "-" : `날짜 ${lines[i].ticks.map(Math.round).join("·")} 점선 ${lines[i].grid.map(Math.round).join("·")}`));
+    console.log(`  ${say((c) => `날짜 ${c.n}개, 가장 좁은 사이 ${c.gap}px`)}`);
+  };
+  /** 펼친 채로 폭을 바꾸고, 그려져 있던 그림이 모두 새 폭에 들어갈 때까지 기다린다 */
+  const resize = async (width) => {
+    await page.setViewportSize({ width, height: 14000 });
+    await page.waitForFunction(() => {
+      const pics = [...document.querySelectorAll(".chartbox .recharts-wrapper > .recharts-surface")];
+      return pics.length > 0 && pics.every((svg) => Math.abs(svg.getBoundingClientRect().width - svg.closest(".recharts-responsive-container").getBoundingClientRect().width) <= 1);
+    });
+  };
+  const fits = async (width) => {
+    const wide = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+    ok(`${width}: 문서가 가로로 넘치지 않는다`, wide[0] <= wide[1], wide.join(" > "));
+  };
+
+  await enter();
+  for (const width of [360, 390, 1280]) {
+    // 카드를 모두 펼친 길이보다 긴 창으로 연다. 전체 페이지 캡처는 창 크기를 잠깐 바꿔 화면 틀이 다시 그려지고 카드가 접힐 수 있다
+    await page.setViewportSize({ width, height: 14000 });
+    await page.goto(`${BASE}/market/indicators`);
+    for (const title of Object.keys(CARDS)) {
+      const head = cardOf(title).getByRole("button").first();
+      if (title !== "주요 지수") await head.click(); // 주요 지수만 처음부터 펼쳐져 있다
+      await check(width, title);
+    }
+    await fits(width);
+    await snap(`${width}-indicators`, false);
+    if (width === 360) {
+      const card = cardOf("주요 지수"), head = card.getByRole("button").first();
+      await head.click();
+      await card.locator(".chartbox").waitFor({ state: "detached" });
+      await head.click();
+      await check("360 다시 펼침", "주요 지수");
+      await fits("360 다시 펼침");
+    }
+  }
+
+  // 펼친 채로 폭을 줄인다. 768 을 넘나들면 화면 틀이 바뀌어 카드가 접히고 「주요 지수」만 펼쳐진다
+  await resize(900);
+  for (const title of Object.keys(CARDS)) await check("1280→900", title);
+  await resize(360);
+  await check("1280→360", "주요 지수");
+
+  // 라이브러리가 글자를 잰 크기는 앞에 그린 차트의 것이 남는다. 새로 연 화면에서 월별 차트를 가장 먼저 그려 본다
+  const first = "고용 조사 격차 (미국)";
+  for (const [width, fail] of [[390, ""], [360, "indices"], [390, "indices"], [1280, "indices"]]) {
+    down = fail;
+    await page.setViewportSize({ width, height: 14000 });
+    await page.goto(`${BASE}/market/indicators`);
+    await cardOf(first).getByRole("button").first().click();
+    await check(`${width} 먼저 펼침${fail && ", 지수 실패"}`, first);
+  }
+});
