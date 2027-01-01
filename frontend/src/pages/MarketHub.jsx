@@ -12,35 +12,36 @@ export default function MarketHub({ tab }) {
   const isMobile = useIsMobile()
   const activeLabel = tab === 'flow' ? '수급지표' : '시장지표'
 
-  if (isMobile) return (
+  // 틀은 하나여야 한다 — 폭에 따라 다른 뿌리를 반환하면 React가 Market을 새로 만들어 펼친 카드가 접히고 자료를 다시 받는다.
+  return (
     <>
-      <header className="appbar">
-        <h1>시장</h1>
-      </header>
-      <div className="seg-pad">
-        <div className="seg">
-          {TABS.map(t => (
-            <NavLink key={t.to} to={t.to} className={({ isActive }) => isActive ? 'is-active' : ''}>
-              {t.label}
-            </NavLink>
-          ))}
+      {isMobile && (
+        <header className="appbar">
+          <h1>시장</h1>
+        </header>
+      )}
+      {isMobile && (
+        <div className="seg-pad">
+          <div className="seg">
+            {TABS.map(t => (
+              <NavLink key={t.to} to={t.to} className={({ isActive }) => isActive ? 'is-active' : ''}>
+                {t.label}
+              </NavLink>
+            ))}
+          </div>
         </div>
-      </div>
-      <div className="m-page">
+      )}
+      <div className={isMobile ? 'm-page' : 'page'}>
+        {!isMobile && (
+          <div className="page-head">
+            <div>
+              <h1 className="page-title">시장</h1>
+              <p className="page-sub">{activeLabel}</p>
+            </div>
+          </div>
+        )}
         <Market tab={tab} />
       </div>
     </>
-  )
-
-  return (
-    <div className="page">
-      <div className="page-head">
-        <div>
-          <h1 className="page-title">시장</h1>
-          <p className="page-sub">{activeLabel}</p>
-        </div>
-      </div>
-      <Market tab={tab} />
-    </div>
   )
 }

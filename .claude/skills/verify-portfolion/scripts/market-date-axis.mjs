@@ -66,7 +66,9 @@ const CARDS = {
 
 await drive("market-date-axis", "http://127.0.0.1:4370", async ({ BASE, page, ok, snap, enter }) => {
   let down = ""; // 실패로 답할 자료
+  let asked = 0; // /api/market/ 요청 수
   await page.route(/\/api\/market\//, (r) => {
+    asked++;
     const name = new URL(r.request().url()).pathname.split("/").pop(), json = name !== down && REPLIES[name];
     return r.fulfill(json ? { json } : { status: 500, json: { detail: "지어낸 실패" } });
   });
@@ -127,7 +129,7 @@ await drive("market-date-axis", "http://127.0.0.1:4370", async ({ BASE, page, ok
 
   await enter();
   for (const width of [360, 390, 1280]) {
-    // 카드를 모두 펼친 길이보다 긴 창으로 연다. 전체 페이지 캡처는 창 크기를 잠깐 바꿔 화면 틀이 다시 그려지고 카드가 접힐 수 있다
+    // 카드를 모두 펼친 길이보다 긴 창으로 연다. 펼친 카드가 모두 창 안에 들어 전체 페이지 캡처가 필요 없다
     await page.setViewportSize({ width, height: 14000 });
     await page.goto(`${BASE}/market/indicators`);
     for (const title of Object.keys(CARDS)) {
@@ -147,11 +149,17 @@ await drive("market-date-axis", "http://127.0.0.1:4370", async ({ BASE, page, ok
     }
   }
 
-  // 펼친 채로 폭을 줄인다. 768 을 넘나들면 화면 틀이 바뀌어 카드가 접히고 「주요 지수」만 펼쳐진다
-  await resize(900);
-  for (const title of Object.keys(CARDS)) await check("1280→900", title);
-  await resize(360);
-  await check("1280→360", "주요 지수");
+  // 펼친 채로 폭을 바꾼다. 768 을 넘나들어도 카드는 펼친 채 남고 자료를 다시 받지 않는다.
+  // 앞 반복이 1280 에서 끝났으므로 줄이기부터 하고, 이어서 폰을 돌리듯 390→844→390 으로 간다
+  const before = asked;
+  for (const [width, label] of [[900, "1280→900"], [360, "1280→360"], [390, ""], [844, "390→844"], [390, "844→390"]]) {
+    await resize(width);
+    if (!label) continue; // 360 에서 390 으로 옮기기만 한다
+    for (const title of Object.keys(CARDS)) await check(label, title);
+    await fits(label);
+    await snap(`${label.replace("→", "-")}-indicators`, false);
+  }
+  ok("폭을 바꾸는 동안 /api/market/ 요청이 늘지 않는다", before > 0 && asked === before, `${before} → ${asked}`);
 
   // 라이브러리가 글자를 잰 크기는 앞에 그린 차트의 것이 남는다. 새로 연 화면에서 월별 차트를 가장 먼저 그려 본다
   const first = "고용 조사 격차 (미국)";
