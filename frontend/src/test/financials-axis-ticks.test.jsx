@@ -4,12 +4,15 @@ import FinancialsChart from '../components/reports/FinancialsChart.jsx'
 
 // jsdom 에서는 recharts 가 눈금을 그리지 않는다. 금액 축(width="auto")이 받은 포매터를 잡아 값을 넣어 본다
 const axes = vi.hoisted(() => [])
+// 증감률 글자도 마찬가지라 LabelList 가 받은 content 를 잡아 점을 넣어 본다
+const labels = vi.hoisted(() => [])
 vi.mock('recharts', () => {
   const Pass = ({ children }) => <>{children}</>
   const None = () => null
   return {
     ResponsiveContainer: Pass, LineChart: Pass, ComposedChart: Pass,
-    Line: None, Bar: None, XAxis: None, CartesianGrid: None, Tooltip: None, ReferenceLine: None, LabelList: None,
+    Line: Pass, Bar: None, XAxis: None, CartesianGrid: None, Tooltip: None, ReferenceLine: None,
+    LabelList: (props) => { labels.push(props); return null },
     YAxis: (props) => { if (props.width === 'auto') axes.push(props); return null },
   }
 })
@@ -46,5 +49,33 @@ describe('실적 그래프 금액 눈금', () => {
     for (const fmt of moneyAxes('US')) {
       expect([fmt(1.5e9), fmt(260e9)]).toEqual(['1.5B', '260.0B'])
     }
+  })
+})
+
+describe('실적 그래프 증감률 글자', () => {
+  const periods = [2025, 2024, 2023].map((y) => ({ ...rows[0], period: String(y) }))
+
+  /** 매출·영업이익 글자가 점 셋(처음·가운데·마지막)과 빈 값에 그리는 것 */
+  function expectLabels() {
+    expect(labels.map((l) => l.dataKey)).toEqual(['rev_chg_pct', 'op_chg_pct'])
+    for (const { content } of labels) {
+      const draw = (index, value = 35.14) => content({ x: 100, y: 50, value, index })
+      expect(draw(0)).toBeNull()
+      expect(draw(1, null)).toBeNull()
+      expect(draw(2, null)).toBeNull()
+      expect(draw(1).props).toMatchObject({ x: 100, textAnchor: 'middle' })
+      // 마지막 점은 그림 오른쪽 끝(점에서 여백 8 만큼)에 글자 끝을 맞춘다
+      expect(draw(2).props).toMatchObject({ x: 108, textAnchor: 'end' })
+      expect(draw(2).props.children.join('')).toBe('+35.1%')
+    }
+  }
+
+  it('마지막 점의 글자만 오른쪽 끝에 맞춘다(연간·분기)', () => {
+    labels.length = 0
+    render(<FinancialsChart financials={periods} financialsAnnual={periods} market="KR" />)
+    expectLabels()
+    labels.length = 0
+    fireEvent.click(screen.getByRole('button', { name: /분기$/ }))
+    expectLabels()
   })
 })
