@@ -4,5 +4,7 @@
   font-family: var(--font-serif);
   font-weight: 700;
   letter-spacing: 0.01em;
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 .mkt-underline { display: block; color: var(--border-strong); margin: 2px 0 12px; }

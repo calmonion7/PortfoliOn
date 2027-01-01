@@ -56,6 +56,8 @@ export function SectionCard({ title, summary, change, changeSuffix = '', changeI
         style={{
           width: '100%',
           display: 'flex',
+          flexWrap: 'wrap',
+          gap: '4px 12px',
           justifyContent: 'space-between',
           alignItems: 'center',
           padding: '14px 16px',
@@ -67,8 +69,8 @@ export function SectionCard({ title, summary, change, changeSuffix = '', changeI
         }}
       >
         <span className="mkt-title" style={{ fontSize: 15, color: 'var(--text)' }}>{title}</span>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-          {summary && <span style={{ fontSize: 12, color: 'var(--text-3)', fontVariantNumeric: 'tabular-nums' }}>{summary}</span>}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
+          {summary && <span style={{ fontSize: 12, color: 'var(--text-3)', fontVariantNumeric: 'tabular-nums', wordBreak: 'keep-all' }}>{summary}</span>}
           {change != null && (
             <span style={{ fontSize: 11, color: changeColor, fontVariantNumeric: 'tabular-nums' }}>
               {changeArrow} {Math.abs(change).toFixed(decimals)}{changeSuffix}
