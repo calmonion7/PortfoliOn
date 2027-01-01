@@ -5,6 +5,7 @@
  * 진짜 훅을 태워, 창 크기를 바꿀 때 일어나는 것과 같은 리렌더를 만든다.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { useLayoutEffect } from 'react'
 import { render, screen, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
@@ -164,5 +165,42 @@ describe('ResearchShell — 폭이 바뀌어도 보던 상세가 남는다', () 
       expect(!!container.querySelector('.seg')).toBe(mobile)
       expect(screen.getByTestId('child').parentElement.className).toBe(mobile ? 'm-page' : 'page')
     }
+  })
+
+  it.each([
+    [1280, 360, true],
+    [360, 1280, false],
+  ])('첫 렌더와 구독 사이에 폭이 %i→%i 로 바뀌어도 맞는 틀이 된다', async (from, to, mobile) => {
+    window.innerWidth = from
+    // 자식의 레이아웃 이펙트는 첫 렌더 뒤, 훅이 폭 변화를 듣기 전에 돈다
+    let listening
+    function ResizeEarly() {
+      useLayoutEffect(() => {
+        listening = listeners.size
+        setWidth(to)
+      }, [])
+      return <div data-testid="child" />
+    }
+    const { container, unmount } = render(
+      <MemoryRouter initialEntries={['/reports']}>
+        <ResearchShell><ResizeEarly /></ResearchShell>
+      </MemoryRouter>
+    )
+    await settle(() => {})
+
+    const expectShell = (narrow) => {
+      expect(!!container.querySelector('.appbar')).toBe(narrow)
+      expect(!!container.querySelector('.seg')).toBe(narrow)
+      expect(screen.getByTestId('child').parentElement.className).toBe(narrow ? 'm-page' : 'page')
+    }
+    expect(listening).toBe(0)
+    expectShell(mobile)
+
+    // 그 뒤에 폭을 다시 바꿔도 따라온다
+    await resize(from)
+    expectShell(!mobile)
+
+    unmount()
+    expect(listeners.size).toBe(0)
   })
 })
