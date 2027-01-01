@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import api from '../../api'
-import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
-import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, EmptyNote, DateGrid } from './marketUtils.jsx'
+import { LineChart, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
+import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, EmptyNote, DateGrid, Line } from './marketUtils.jsx'
 import { GlossaryText } from '../Glossary.jsx'
 
 // 원계열·3MA 모두 건수(Number)다 — krFmt/fmtEokWon은 '억원' 입력 가정이라 재사용하지 않는다

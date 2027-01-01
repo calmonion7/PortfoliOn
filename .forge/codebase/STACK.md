@@ -269,7 +269,7 @@ src/
   index.css App.css
   styles/         tokens.css · motion.css · pc.css · mobile.css · guru.css
   contexts/       AuthContext.jsx
-  hooks/          훅 19개 (§2.6) + co-located 테스트 7
+  hooks/          훅 20개 (§2.6) + co-located 테스트 7
   pages/          49 파일
   routes/         AnalystReportsRoute.jsx — admin 게이트(loading이면 null, 비-admin은 /reports로 replace)
   components/     최상위 + market/ portfolio/ reports/ recommendations/ tech/ sketches/ ui/
@@ -294,11 +294,11 @@ src/
   `refreshTokens()`의 안전장치 셋: ① **10초 타임아웃**(`AbortController` + `setTimeout` — `AbortSignal.timeout`은 Safari 16+ 전용이라 구형 iOS PWA 지원 때문에 안 쓴다; 타임아웃이 없으면 응답이 무기한 pending일 때 in-flight promise가 영영 안 비워져 이후 모든 401이 거기 걸린다) ② **`stillCurrent` 가드**(요청이 나가 있는 동안 로그아웃 또는 다른 탭의 회전이 저장된 `refresh_token`을 이미 바꿔놨으면 이 응답으로 덮지 않는다 — 로그아웃이었다면 새로 발급된 토큰을 버리는 게 맞고, 다른 탭이 먼저 회전했다면 그 최신값을 보존하는 게 맞다) ③ 성공·실패 **무관하게 `finally`에서 `refreshInFlight = null`**(안 비우면 첫 실패가 세션 내내 갱신을 막는다). 원요청 재시도는 `config.headers`를 새 토큰으로 덮은 뒤 `api.request(config)`로.
 - axios를 거치지 않는 fetch도 있다: `App.jsx`의 `doLogout`(`/api/auth/logout`), `utils/analytics.js`의 `trackEvent`(`/api/events`, 토큰 없으면 no-op·실패는 `.catch(() => {})`로 삼킴).
 
-### 2.6 훅 (`frontend/src/hooks/`, 훅 19개 + co-located 테스트 7)
+### 2.6 훅 (`frontend/src/hooks/`, 훅 20개 + co-located 테스트 7)
 
 인증·부팅: `useAuth` · `useAuthBootstrap`(OAuth 코드교환 + `history.replaceState`로 search 제거 + 부팅 구간 계측 `bootTimings()`) · `useBfcacheAuthGuard`(뒤로가기 캐시 복원 시 세션 in-place 뒤집기, ADR-0035) · `useSwUpdateReload`.
 데이터: `usePortfolioData` · `useTrackedStocks` · `useReportList` · `useReportFilters` · `useReportGeneration` · `useStockManagement` · **`useTechIndex`**(`GET /api/tech-reports/index` — 종목↔기술 역인덱스) · **`useEnrichOnDemand`**(신규 — 리포트 상세 진입마다 `POST /api/stocks/{ticker}/enrich/request` 1회, `fired:true`일 때만 `GET /api/report/{ticker}/{date}`를 30초 간격으로 **유계** 폴링(`MAX_TICKS=30`·`MAX_FAIL_STREAK=3`·언마운트) — 완료 판정은 첫 폴의 `enriched_at`을 baseline으로 한 변화. `fired:false`와 404(옛 백엔드)는 조용히 끝낸다).
-UI: `useTheme` · `useIsMobile` · `useBodyScrollLock` · `useCountUp` · `usePriceFlash` · `useReveal` · **`useActiveChapter`**(스크롤 위치 → 현재 장, 주요기술 리포트 목차·플로팅 바).
+UI: `useTheme` · `useIsMobile` · `usePrefersReducedMotion` · `useBodyScrollLock` · `useCountUp` · `usePriceFlash` · `useReveal` · **`useActiveChapter`**(스크롤 위치 → 현재 장, 주요기술 리포트 목차·플로팅 바).
 
 **`useTechIndex`는 실패를 빈 배열로 붕괴시키지 않는다** — 조회 실패는 `null` 반환 + `failed` 플래그이고, 소비처(포트폴리오 「기술 노출」 카드)는 그때 카드를 아예 숨긴다. 빈 배열의 의미가 셋(아직 안 옴 · 받았는데 0건 · 조회 실패)이라 `ready` 하나로는 「없음」이라는 거짓 진술을 막을 수 없다. 실패는 캐시하지 않아 다음 마운트가 재시도한다.
 

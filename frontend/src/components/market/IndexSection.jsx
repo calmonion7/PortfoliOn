@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import api from '../../api'
-import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
-import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, DateGrid } from './marketUtils.jsx'
+import { LineChart, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
+import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, DateGrid, Line } from './marketUtils.jsx'
 import { GlossaryText } from '../Glossary.jsx'
 
 const INDEX_LABELS = { gspc: 'S&P 500', ks11: 'KOSPI', kq11: 'KOSDAQ' }

@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react'
 import api from '../../api'
 import {
-  LineChart, Line, XAxis, YAxis, CartesianGrid,
+  LineChart, XAxis, YAxis, CartesianGrid,
   Tooltip, Legend, ResponsiveContainer,
 } from 'recharts'
-import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, EmptyNote } from './marketUtils.jsx'
+import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, EmptyNote, Line } from './marketUtils.jsx'
 import { GlossaryRechartsLegend } from '../Glossary.jsx'
 
 export default function LendingSection() {

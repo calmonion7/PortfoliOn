@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import api from '../../api'
-import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
-import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, DateGrid } from './marketUtils.jsx'
+import { LineChart, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
+import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, DateGrid, Line } from './marketUtils.jsx'
 
 // CNN Fear & Greed rating → 한글 라벨 + 전용색(SupplyBadge 패턴: success/danger Badge 변형은
 // --up(빨강)/--down(파랑) KR 가격색에 물려있어 금지, 여기선 --color-success/--color-error 등
