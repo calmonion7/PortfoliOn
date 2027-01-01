@@ -62,6 +62,27 @@ await drive("holdings-flow", "http://127.0.0.1:4370", async (t) => {
     if (width === 768) await snap("1-list-768");
   }
   await page.unroute(pubs);
+
+  // 목록을 받지 못해도 이 폭에서 「다시 시도」로 되살린다. 앞 화면의 요청이 끼어들 수 있어 횟수로 세지 않고 켜고 끈다
+  const list = "**/api/report/list", retry = page.getByRole("button", { name: "다시 시도" });
+  let down = true;
+  await page.route(list, (r) => down ? r.fulfill({ status: 500, json: {} }) : r.fallback());
+  for (const width of [641, 768]) {
+    down = true;
+    await page.setViewportSize({ width, height: 820 });
+    await page.goto(`${BASE}/reports`);
+    await page.getByTestId("report-list-error").waitFor({ state: "attached" });
+    const seen = [await retry.isVisible(), await side.isVisible()];
+    ok(`폭 ${width} 목록 조회 실패: 「다시 시도」가 있는 안내 하나만 보인다`, seen[0] && !seen[1], seen.join(" "));
+    await fits(`폭 ${width} 목록 조회 실패`);
+    if (width === 768) await snap("1-list-failed-768");
+    down = false;
+    if (!seen[0]) continue;
+    await retry.click();
+    await tab("관심").click();
+    ok(`폭 ${width} 목록 조회 실패: 「다시 시도」를 누르면 종목이 한 줄로 보인다`, await item.waitFor().then(() => true, () => false) && !(await retry.isVisible()));
+  }
+  await page.unroute(list);
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto(`${BASE}/reports`);
 
