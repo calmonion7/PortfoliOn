@@ -17,7 +17,7 @@ await drive("earnings-comparison", "http://127.0.0.1:4370", async (t) => {
     await page.setViewportSize({ width, height });
     await page.goto(`${BASE}/reports`);
     await tab("관심").click();
-    // 640px 이하에서는 카드 대신 목록이 보인다
+    // 768px 이하에서는 카드 대신 목록이 보인다
     await page.locator(".stock-card, .report-item").filter({ hasText: TICKER }).filter({ visible: true }).click();
     await page.getByRole("button", { name: "📈 지표" }).click();
     await page.getByRole("button", { name: "재무·수주", exact: true }).click();

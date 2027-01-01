@@ -17,7 +17,74 @@ await drive("holdings-flow", "http://127.0.0.1:4370", async (t) => {
     ok(`폭 ${width}: 보던 상세가 남는다`, await head.isVisible() && await head.getByText("$100.00").isVisible());
   }
   await snap("1-detail");
+
+  // 768px 까지는 폰 배치다. 상세에서는 옆 목록과 필터가 빠지고, 목록은 표 대신 한 줄씩 보인다
+  const fits = async (label) => {
+    const wide = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+    ok(`${label}: 화면이 옆으로 밀리지 않는다`, wide[0] <= wide[1], wide.join(" > "));
+  };
+  const side = page.locator(".reports-sidebar"), filters = page.locator(".reports-filters");
+  for (const [width, phone] of [[641, true], [768, true], [769, false], [1280, false]]) {
+    await page.setViewportSize({ width, height: 820 });
+    await page.locator("header.appbar").waitFor({ state: phone ? "visible" : "hidden" });
+    const seen = [await side.isVisible(), await filters.isVisible(), await head.isVisible()];
+    ok(`폭 ${width} 상세: 옆 목록과 필터가 ${phone ? "안 보이고" : "보이고"} 머리글은 보인다`, seen[0] === !phone && seen[1] === !phone && seen[2], seen.join(" "));
+    if (phone) await fits(`폭 ${width} 상세`);
+    if (width === 768) await snap("1-detail-768");
+  }
   await page.getByRole("button", { name: "← 목록으로" }).first().click();
+  ok("「← 목록으로」를 누르면 목록이 보인다", await card.waitFor().then(() => true, () => false));
+
+  // 「심층」 표시는 발행물이 있어야 붙는다. 이 구간에서만 지어낸 발행물로 답한다
+  const pubs = "**/api/analyst-reports";
+  await page.route(pubs, (r) => r.fulfill({ json: { reports: [{ ticker: TICKER, date: "2026-01-02" }] } }));
+  await page.goto(`${BASE}/reports`);
+  await tab("관심").click();
+  const item = page.locator(".report-item").filter({ hasText: TICKER });
+  for (const width of [641, 768]) {
+    await page.setViewportSize({ width, height: 820 });
+    await page.locator("header.appbar").waitFor();
+    const rowSeen = await item.waitFor({ timeout: 5000 }).then(() => true, () => false);
+    ok(`폭 ${width} 목록: 종목이 표가 아니라 한 줄로 보인다`, rowSeen && !(await card.isVisible()));
+    if (!rowSeen) continue;
+    await item.getByText("심층", { exact: true }).waitFor();
+    await item.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished))); // 나타나는 도중에는 자리가 다르다
+    const row = await item.evaluate((el, ticker) => {
+      const box = (n) => { const { left, top, right, bottom, width, height } = n.getBoundingClientRect(); return { left, top, right, bottom, width, height }; };
+      const text = (t) => box([...el.querySelectorAll("span")].find((n) => n.textContent === t));
+      return { right: box(el).right, code: text(ticker), deep: text("심층"), buttons: [...el.querySelectorAll("button")].map((n) => ({ name: n.title, ...box(n) })) };
+    }, TICKER);
+    const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+    ok(`폭 ${width} 목록: 고정·수정·보유로 이동·삭제가 44px 이상이다`, row.buttons.map((b) => b.name).join() === "고정,수정,보유로 이동,삭제" && row.buttons.every((b) => b.width >= 44 && b.height >= 44), JSON.stringify(row.buttons));
+    ok(`폭 ${width} 목록: 단추가 종목 코드와 「심층」을 덮지 않고 줄 안에 있다`, row.buttons.every((b) => apart(b, row.code) && apart(b, row.deep) && b.right <= row.right), JSON.stringify(row));
+    ok(`폭 ${width} 목록: 「심층」이 한 줄이다`, row.deep.height > 0 && row.deep.height < 20, JSON.stringify(row.deep));
+    await fits(`폭 ${width} 목록`);
+    if (width === 768) await snap("1-list-768");
+  }
+  await page.unroute(pubs);
+
+  // 목록을 받지 못해도 이 폭에서 「다시 시도」로 되살린다. 앞 화면의 요청이 끼어들 수 있어 횟수로 세지 않고 켜고 끈다
+  const list = "**/api/report/list", retry = page.getByRole("button", { name: "다시 시도" });
+  let down = true;
+  await page.route(list, (r) => down ? r.fulfill({ status: 500, json: {} }) : r.fallback());
+  for (const width of [641, 768]) {
+    down = true;
+    await page.setViewportSize({ width, height: 820 });
+    await page.goto(`${BASE}/reports`);
+    await page.getByTestId("report-list-error").waitFor({ state: "attached" });
+    const seen = [await retry.isVisible(), await side.isVisible()];
+    ok(`폭 ${width} 목록 조회 실패: 「다시 시도」가 있는 안내 하나만 보인다`, seen[0] && !seen[1], seen.join(" "));
+    await fits(`폭 ${width} 목록 조회 실패`);
+    if (width === 768) await snap("1-list-failed-768");
+    down = false;
+    if (!seen[0]) continue;
+    await retry.click();
+    await tab("관심").click();
+    ok(`폭 ${width} 목록 조회 실패: 「다시 시도」를 누르면 종목이 한 줄로 보인다`, await item.waitFor().then(() => true, () => false) && !(await retry.isVisible()));
+  }
+  await page.unroute(list);
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await page.goto(`${BASE}/reports`);
 
   await promote(10, 100);
   await edit(10, 12.5);
@@ -54,7 +121,6 @@ await drive("holdings-flow", "http://127.0.0.1:4370", async (t) => {
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto(`${BASE}/reports`, { waitUntil: "commit" });
   await page.setViewportSize({ width: 360, height: 740 });
-  const item = page.locator(".report-item").filter({ hasText: TICKER });
   for (const [what, el] of [["상단 제목이", page.locator("header.appbar")], ["알약 메뉴가", page.locator(".seg")], ["종목이", item]]) {
     ok(`여는 중에 360px 로 좁혀도 ${what} 보인다`, await el.waitFor().then(() => true, () => false));
   }

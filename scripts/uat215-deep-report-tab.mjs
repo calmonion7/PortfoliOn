@@ -360,7 +360,7 @@ async function run(label, ctxOpts) {
       await ulink.click({ timeout: 10000 }).then(() => settle(page), (e) => ok(`[${label}] 기술-미추적:티커-클릭`, false, e.message.split('\n')[0]));
     }
     const u = await page.evaluate((t) => {
-      // 「있다」가 아니라 「보인다」 — ≤640px 목록 뷰는 `.reports-main`을 display:none으로 숨기므로
+      // 「있다」가 아니라 「보인다」 — ≤768px 목록 뷰는 `.reports-main`을 display:none으로 숨기므로
       // DOM 존재만 재면 숨은 배너로 통과한다(task#378 1차 배포 실측: m390·m278에서 배너가 그 안에 갇혔다).
       const shown = (el) => { if (!el) return false; const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0; };
       const n = document.querySelector('[data-testid="deeplink-notice"]');
