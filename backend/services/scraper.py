@@ -3,6 +3,7 @@ import requests
 from bs4 import BeautifulSoup
 import yfinance as yf
 from datetime import datetime
+from services.market.format import _yf_sym
 
 logger = logging.getLogger(__name__)
 
@@ -117,7 +118,7 @@ def get_news(ticker: str, market: str = "US", limit: int = 10) -> list[dict]:
         return get_news_kr(ticker, limit)
 
     try:
-        t = yf.Ticker(ticker)
+        t = yf.Ticker(_yf_sym(ticker))
         raw = t.news or []
         result = []
         for item in raw:
