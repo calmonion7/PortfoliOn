@@ -4,6 +4,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from unittest.mock import patch, MagicMock
 
+import pytest
+
 from services import scraper
 
 
@@ -106,3 +108,20 @@ def test_get_news_dispatches_kr_market():
         result = scraper.get_news("005930", market="KR")
     mock_kr.assert_called_once_with("005930", 10)
     assert result == [{"title": "x"}]
+
+
+@pytest.mark.parametrize("ticker, yf_symbol", [
+    ("BRK.B", "BRK-B"),
+    ("BRK-B", "BRK-B"),
+    ("AAPL", "AAPL"),
+])
+def test_get_news_us_asks_yahoo_with_its_symbol(ticker, yf_symbol):
+    # 야후는 yf_symbol로 물을 때만 뉴스를 주는 상황
+    def _fake_ticker(symbol):
+        return MagicMock(news=[_yf_item(1)] if symbol == yf_symbol else [])
+
+    with patch("services.scraper.yf.Ticker", side_effect=_fake_ticker) as mock_yf:
+        result = scraper.get_news(ticker)
+
+    mock_yf.assert_called_once_with(yf_symbol)
+    assert [r["title"] for r in result] == ["US news 1"]

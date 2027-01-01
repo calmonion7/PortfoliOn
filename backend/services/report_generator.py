@@ -125,7 +125,7 @@ def _comp_valuation(ticker: str, market: str) -> dict:
                 "rd_intensity": get_rd_intensity_kr(ticker),
             }
         else:
-            t = yf.Ticker(ticker)
+            t = yf.Ticker(mkt._yf_sym(ticker))
             info = t.info or {}
             return {
                 "per": _fin(info.get("trailingPE")),
