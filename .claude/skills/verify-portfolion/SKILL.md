@@ -56,6 +56,7 @@ node .claude/skills/verify-portfolion/scripts/<script>.mjs --out "$EVIDENCE_DIR/
 | [history-moves](./features/history-moves.md) | `history-moves.mjs` |
 | [holdings-flow](./features/holdings-flow.md) | `holdings-flow.mjs` |
 | [login-and-move](./features/login-and-move.md) | `dev-check.mjs` |
+| [market-card-title](./features/market-card-title.md) | `market-card-title.mjs` |
 | [my-name](./features/my-name.md) | `my-name.mjs` |
 | [social-login-notice](./features/social-login-notice.md) | `social-login-notice.mjs` |
 

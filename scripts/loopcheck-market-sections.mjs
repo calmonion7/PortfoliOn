@@ -6,7 +6,7 @@
 //   이 하니스가 그 회귀 누수 축이다(fg-loop loop.md의 C6).
 //
 // 판정 대상의 자격(가토 ⑧ⓜ — "이 문자열이 *어떤 자격으로* 등장해야 통과인가"):
-//   섹션 제목은 `marketUtils.jsx:69`의 `<span className="mkt-title">{title}</span>` 하나뿐이다.
+//   섹션 제목은 `marketUtils.jsx:71`의 `<span className="mkt-title">{title}</span>` 하나뿐이다.
 //   그래서 `.mkt-title`의 textContent만 센다 — 본문 산문·범례에 같은 낱말이 있어도 세지 않는다.
 //   범위는 `main`으로 한정한다(전역 마스트헤드·모바일 탭바 제외).
 //

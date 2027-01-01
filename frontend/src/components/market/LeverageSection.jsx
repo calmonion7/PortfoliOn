@@ -7,6 +7,9 @@ import {
 import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError } from './marketUtils.jsx'
 import { GlossaryRechartsLegend } from '../Glossary.jsx'
 
+// 가운뎃점 뒤에서는 keep-all 이어도 줄이 바뀐다. 한 덩어리로 묶어 둔다
+const TITLE = <>한국 레버리지: <span style={{ display: 'inline-block' }}>신용잔고·반대매매</span></>
+
 export default function LeverageSection() {
   const [open, setOpen] = useState(true)
   const [data, setData] = useState(null)
@@ -20,8 +23,8 @@ export default function LeverageSection() {
       .finally(() => setLoading(false))
   }, [])
 
-  if (loading) return <SectionCardLoading title="한국 레버리지: 신용잔고·반대매매" />
-  if (error || !data) return <SectionCardError title="한국 레버리지: 신용잔고·반대매매" />
+  if (loading) return <SectionCardLoading title={TITLE} />
+  if (error || !data) return <SectionCardError title={TITLE} />
 
   const { history = [], signals, latest } = data
   const { credit_ratio_alert, credit_ratio_p90, margin_call_signal, credit_momentum } = signals || {}
@@ -45,7 +48,7 @@ export default function LeverageSection() {
 
   return (
     <SectionCard
-      title={<>한국 레버리지: 신용잔고·반대매매{badgeEls}</>}
+      title={<>{TITLE}{badgeEls}</>}
       summary={summary}
       open={open}
       onToggle={() => setOpen(o => !o)}
