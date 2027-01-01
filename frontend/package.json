@@ -38,7 +38,7 @@
       "minimatch": "^11.0.8"
     },
     "workbox-build": {
-      "glob": "^14.0.9"
+      "glob": "^15.0.14"
     }
   }
 }
