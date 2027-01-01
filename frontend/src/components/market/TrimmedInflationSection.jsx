@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import api from '../../api'
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
-import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, EmptyNote } from './marketUtils.jsx'
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
+import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, EmptyNote, DateGrid } from './marketUtils.jsx'
 import { GlossaryText } from '../Glossary.jsx'
 
 // 4계열 모두 같은 단위(YoY %)라 축이 하나다 — 고용 조사 격차(형제, task#294)의 이중축은 두 조사의
@@ -82,9 +82,9 @@ export default function TrimmedInflationSection() {
         <div className="sub">전년동월비(YoY) %, 단일 축</div>
         <ResponsiveContainer width="100%" height={240}>
           <LineChart data={chartData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+            <DateGrid />
             <XAxis dataKey="date" tick={{ fontSize: 9, fill: 'var(--text-3)' }}
-                   tickFormatter={v => v.slice(0, 7)} interval={Math.floor(chartData.length / 6)} />
+                   tickFormatter={v => v.slice(0, 7)} interval="preserveStartEnd" minTickGap={16} />
             <YAxis tick={{ fontSize: 9, fill: 'var(--text-3)' }} domain={['auto', 'auto']} width={40} unit="%" />
             <Tooltip contentStyle={{ background: 'var(--bg-elev)', border: '1px solid var(--border)', fontSize: 11 }}
                      labelStyle={{ color: 'var(--text-3)' }}
