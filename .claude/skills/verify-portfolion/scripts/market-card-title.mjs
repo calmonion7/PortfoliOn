@@ -110,5 +110,17 @@ await drive("market-card-title", "http://127.0.0.1:4370", async (t) => {
     await page.getByText(/^Top2 \d/).waitFor();
     await check(`${width} 시장지표`, ["삼성전자+SK하이닉스 vs KOSPI 나머지 전체 순이익"]);
     await snap(`${width}-indicators`);
+
+    replies = {};
+    await open("/market/indicators");
+    await check(`${width} 시장지표 오류`, ["삼성전자+SK하이닉스 vs KOSPI 나머지 전체 순이익"]);
+    const marks = await page.evaluate(() => [...document.querySelectorAll(".mkt-title")].filter((el) => el.getClientRects().length && el.nextElementSibling?.textContent === "오류").map((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el.nextElementSibling);
+      return { title: el.textContent, lines: new Set([...range.getClientRects()].map((b) => Math.round(b.top))).size };
+    }));
+    const broken = marks.filter((m) => m.lines !== 1);
+    ok(`${width} 시장지표 오류: 「오류」가 한 줄이다`, marks.some((m) => m.title === "삼성전자+SK하이닉스 vs KOSPI 나머지 전체 순이익") && broken.length === 0, `오류 카드 ${marks.length}개, 갈라짐: ${broken.map((m) => m.title).join(", ")}`);
+    await snap(`${width}-indicators-error`);
   }
 });

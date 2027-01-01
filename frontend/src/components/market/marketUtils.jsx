@@ -107,7 +107,7 @@ export function SectionCardError({ title }) {
     <div style={SECTION_CARD_OUTER}>
       <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <span className="mkt-title" style={{ fontSize: 15, color: 'var(--text)' }}>{title}</span>
-        <span style={{ fontSize: 12, color: 'var(--color-error)' }}>오류</span>
+        <span style={{ fontSize: 12, color: 'var(--color-error)', flexShrink: 0 }}>오류</span>
       </div>
       <div style={SECTION_CONTENT_STYLE}><ErrorBox /></div>
     </div>
