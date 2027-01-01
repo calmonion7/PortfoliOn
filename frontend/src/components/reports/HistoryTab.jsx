@@ -84,7 +84,7 @@ export default function HistoryTab({ ticker, market }) {
             <LineChart data={history} margin={{ top: 4, right: 12, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
               <XAxis dataKey="date" tickFormatter={xTickFormatter} tick={{ fontSize: 10, fill: 'var(--text-3)' }} />
-              <YAxis tick={{ fontSize: 10, fill: 'var(--text-3)' }} width={60} tickFormatter={(v) => v != null ? fmt(v, market) : ''} />
+              <YAxis tick={{ fontSize: 10, fill: 'var(--text-3)' }} width="auto" tickFormatter={(v) => v != null ? fmt(v, market) : ''} />
               <Tooltip
                 contentStyle={{ background: 'var(--bg-elev)', border: '1px solid var(--border)', fontSize: 11 }}
                 formatter={(v, name) => [v != null ? fmt(v, market) : 'N/A', name]}
