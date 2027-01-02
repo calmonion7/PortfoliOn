@@ -63,27 +63,49 @@ await drive("holdings-flow", "http://127.0.0.1:4370", async (t) => {
   }
   await page.unroute(pubs);
 
-  // 목록을 받지 못해도 이 폭에서 「다시 시도」로 되살린다. 앞 화면의 요청이 끼어들 수 있어 횟수로 세지 않고 켜고 끈다
-  const list = "**/api/report/list", retry = page.getByRole("button", { name: "다시 시도" });
+  // 목록을 받지 못해도 「다시 시도」로 되살린다. 앞 화면의 요청이 끼어들 수 있어 횟수로 세지 않고 켜고 끈다
+  const list = "**/api/report/list", retry = page.getByRole("button", { name: "다시 시도" }); // 숨은 단추는 잡히지 않는다
+  const main = page.locator(".reports-main"), pin = item.getByTitle("고정", { exact: true });
+  const shown = (el) => el.waitFor().then(() => true, () => false);
+  const clickAndAsk = (button) => Promise.all([page.waitForResponse(list), button.click()]);
   let down = true;
   await page.route(list, (r) => down ? r.fulfill({ status: 500, json: {} }) : r.fallback());
-  for (const width of [641, 768]) {
+  for (const width of [360, 641, 768]) {
+    const label = `폭 ${width} 목록 조회 실패`;
     down = true;
     await page.setViewportSize({ width, height: 820 });
     await page.goto(`${BASE}/reports`);
-    await page.getByTestId("report-list-error").waitFor({ state: "attached" });
-    const seen = [await retry.isVisible(), await side.isVisible()];
-    ok(`폭 ${width} 목록 조회 실패: 「다시 시도」가 있는 안내 하나만 보인다`, seen[0] && !seen[1], seen.join(" "));
-    await fits(`폭 ${width} 목록 조회 실패`);
-    if (width === 768) await snap("1-list-failed-768");
+    await page.getByTestId("report-list-error-side").waitFor({ state: "attached" });
+    const seen = [await side.isVisible(), await main.isVisible(), await retry.count()];
+    ok(`${label}: 옆 목록의 안내만 보이고 「다시 시도」가 하나다`, seen[0] && !seen[1] && seen[2] === 1, seen.join(" "));
+    await fits(label);
+    if (width !== 641) await snap(`1-list-failed-${width}`);
+    if (seen[2] !== 1) continue;
+    const { height } = await retry.boundingBox();
+    ok(`${label}: 「다시 시도」의 높이가 44px 이상이다`, height >= 44, String(height));
+    await clickAndAsk(retry);
+    ok(`${label}: 또 실패하면 「다시 시도」가 다시 나온다`, await shown(retry));
     down = false;
-    if (!seen[0]) continue;
     await retry.click();
     await tab("관심").click();
-    ok(`폭 ${width} 목록 조회 실패: 「다시 시도」를 누르면 종목이 한 줄로 보인다`, await item.waitFor().then(() => true, () => false) && !(await retry.isVisible()));
+    ok(`${label}: 「다시 시도」를 누르면 종목이 한 줄로 보인다`, await shown(item) && await retry.count() === 0);
+    if (width === 641) continue;
+    // 「고정」은 저장한 뒤 목록을 다시 받는다
+    down = true;
+    await clickAndAsk(pin);
+    ok(`폭 ${width} 목록 재조회 실패: 받은 종목과 「다시 시도」가 함께 보인다`, await shown(retry) && await item.isVisible() && await retry.count() === 1);
+    await fits(`폭 ${width} 목록 재조회 실패`);
+    down = false;
+    await retry.click();
+    await item.getByTitle("고정 해제").click();
+    await pin.waitFor();
   }
-  await page.unroute(list);
+  down = true;
   await page.setViewportSize({ width: 1280, height: 820 });
+  await page.goto(`${BASE}/reports`);
+  await page.getByTestId("report-list-error").waitFor();
+  ok("폭 1280 목록 조회 실패: 보이는 「다시 시도」가 하나다", await retry.count() === 1, String(await retry.count()));
+  await page.unroute(list);
   await page.goto(`${BASE}/reports`);
 
   await promote(10, 100);
