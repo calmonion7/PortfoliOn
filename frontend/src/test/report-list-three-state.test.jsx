@@ -345,3 +345,112 @@ describe('그외 탭도 동형으로 3상태를 지킨다', () => {
     })
   })
 })
+
+// ── 탭과 시장 단추의 종목 수 — 아직 모르는 것을 0이라고 세지 않는다 ─────────────
+describe('목록을 받지 못한 동안 종목 수는 「—」다', () => {
+  const ALL = '/api/report/list?scope=all'
+  const stock = (category, market, extra) => ({ category, market, dates: ['2026-07-01'], summary: { market, price: 1 }, ...extra })
+  const MINE = { AAA: stock('holdings', 'US'), BBB: stock('watchlist', 'KR'), CCC: stock('watchlist', 'US') }
+  const OTHERS = { ZZZ: stock('holdings', 'KR', { is_mine: false }) }
+
+  const textsOf = (...names) => names.map(name => screen.getByRole('button', { name }).textContent)
+  const tabs = () => textsOf(/^보유[\d—]/, /^관심[\d—]/) // 「보유종목 추가」 단추는 뺀다
+  const subTabs = () => textsOf(/^목표≥40%/, /^목표<40%/, /^⚠ 경고/)
+  const markets = () => textsOf(/^전체/, /국내/, /해외/)
+  const click = (name) => settle(() => fireEvent.click(screen.getByRole('button', { name })))
+
+  const UNKNOWN_TABS = ['보유—', '관심—']
+  const UNKNOWN_SUBS = ['목표≥40%—', '목표<40%—', '⚠ 경고—']
+  const UNKNOWN_MARKETS = ['전체 (—)', '🇰🇷 국내 (—)', '🇺🇸 해외 (—)']
+
+  /** 관심 탭까지 열어 탭·하위 탭·시장 단추가 모두 「—」인지 본다. */
+  const expectAllUnknown = async () => {
+    await click(/^관심[\d—]/)
+    expect(tabs()).toEqual(UNKNOWN_TABS)
+    expect(subTabs()).toEqual(UNKNOWN_SUBS)
+    expect(markets()).toEqual(UNKNOWN_MARKETS)
+  }
+
+  it('ⓐ 첫 조회가 실패하면 보유·관심·하위 탭·시장 단추가 「—」다', async () => {
+    mockList({ mine: boom() })
+    await settle(renderReports)
+    expect(tabs()).toEqual(UNKNOWN_TABS)
+    expect(markets()).toEqual(UNKNOWN_MARKETS)
+    await expectAllUnknown()
+  })
+
+  it('ⓑ 첫 응답을 기다리는 동안 「—」다', async () => {
+    mockList({ mine: () => new Promise(() => {}) })
+    await settle(renderReports)
+    expect(tabs()).toEqual(UNKNOWN_TABS)
+    expect(markets()).toEqual(UNKNOWN_MARKETS)
+    await expectAllUnknown()
+  })
+
+  it('ⓒ 「다시 시도」를 기다리는 동안과 또 실패한 뒤에도 「—」고, 늦게 성공하면 수가 나온다', async () => {
+    let mine = boom(), req
+    const held = () => new Promise((resolve, reject) => { req = { resolve, reject } })
+    mockList({ mine: () => mine() })
+    await settle(renderReports)
+
+    mine = held
+    await settle(() => fireEvent.click(retryIn(SIDE)))
+    await expectAllUnknown()
+    await settle(() => req.reject(new Error('500')))
+    await expectAllUnknown()
+
+    await settle(() => fireEvent.click(retryIn(SIDE)))
+    await expectAllUnknown()
+    await settle(() => req.resolve({ data: MINE }))
+    expect(tabs()).toEqual(['보유1', '관심2'])
+    expect(subTabs()).toEqual(['목표≥40%0', '목표<40%0', '⚠ 경고2'])
+    await click(/^보유[\d—]/)
+    expect(markets()).toEqual(['전체 (1)', '🇰🇷 국내 (0)', '🇺🇸 해외 (1)'])
+  })
+
+  it('ⓓ 대조군 — 성공 + 0건이면 0이다', async () => {
+    mockList({ mine: ok({}) })
+    await settle(renderReports)
+    expect(tabs()).toEqual(['보유0', '관심0'])
+    expect(markets()).toEqual(['전체 (0)', '🇰🇷 국내 (0)', '🇺🇸 해외 (0)'])
+  })
+
+  it('ⓔ 받은 뒤 재조회가 실패하면 받은 수가 그대로다', async () => {
+    let mine = ok(MINE)
+    mockList({ mine: () => mine() })
+    await settle(renderReports)
+
+    mine = boom()
+    await settle(() => refetchList())
+    expect(retryIn(SIDE)).toBeTruthy()
+    expect(tabs()).toEqual(['보유1', '관심2'])
+    expect(markets()).toEqual(['전체 (1)', '🇰🇷 국내 (0)', '🇺🇸 해외 (1)'])
+  })
+
+  it.each([
+    ['실패', boom()],
+    ['대기 중', () => new Promise(() => {})],
+  ])('ⓕ 그외 목록이 %s이면 그외 탭의 시장 단추만 「—」다', async (_, others) => {
+    mockList({ mine: ok(MINE), others })
+    await settle(renderReports)
+    await click(/^그외/)
+    expect(callsOf(ALL)).toBe(1)
+    expect(markets()).toEqual(UNKNOWN_MARKETS)
+    expect(tabs()).toEqual(['보유1', '관심2'])
+  })
+
+  it('ⓖ 대조군 — 그외 목록이 성공 + 0건이면 시장 단추는 0이다', async () => {
+    mockList({ mine: ok(MINE), others: ok({}) })
+    await settle(renderReports)
+    await click(/^그외/)
+    expect(markets()).toEqual(['전체 (0)', '🇰🇷 국내 (0)', '🇺🇸 해외 (0)'])
+  })
+
+  it('ⓗ 내 목록이 실패해도 그외 목록을 받았으면 그외 탭의 시장 단추는 수다', async () => {
+    mockList({ mine: boom(), others: ok(OTHERS) })
+    await settle(renderReports)
+    await click(/^그외/)
+    expect(markets()).toEqual(['전체 (1)', '🇰🇷 국내 (1)', '🇺🇸 해외 (0)'])
+    expect(tabs()).toEqual(UNKNOWN_TABS)
+  })
+})

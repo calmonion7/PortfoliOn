@@ -130,6 +130,8 @@ export default function Reports({ initialTicker = null, navKey = null }) {
    *  실패에 「리포트가 없습니다 / 설정에서 지금 생성」을 띄우면 사실이 아닌 단정 위에
    *  잘못된 행동까지 지시하게 된다(참조 구현: `pages/GuruStats.jsx` — 에러 분기가 빈 상태보다 **먼저**). */
   const activeFailed = activeTab === 'others' ? othersFailed : listFailed
+  // 받은 목록 없이 불러오는 중이거나 실패 — 종목 수를 0이라고 세지 않는다(받아 둔 목록이 있으면 그 수를 쓴다)
+  const listUnknown = (listLoading || listFailed) && Object.keys(reportList).length === 0
   const retryActive = () => {
     if (activeTab === 'others') setOthersReloadKey(k => k + 1)
     else fetchList()
@@ -251,6 +253,7 @@ export default function Reports({ initialTicker = null, navKey = null }) {
         marketFilter={marketFilter}
         setMarketFilter={setMarketFilter}
         listLoading={listLoading}
+        listUnknown={listUnknown}
         ungeneratedTickers={ungeneratedTickers}
         reportList={reportList}
         generating={generating}
