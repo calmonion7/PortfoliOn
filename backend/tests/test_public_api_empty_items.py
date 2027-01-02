@@ -167,3 +167,30 @@ def test_backfill_failure_message_is_short(fake_key, monkeypatch):
     assert "ConnectionError" in progress["error"]
     assert fake_key not in progress["error"]
     assert progress["running"] is False
+
+
+# ── 백필 진행 상황 조회 ───────────────────────────────────────────────────────
+
+def test_backfill_progress_error_is_admin_only(monkeypatch):
+    """일반 사용자는 error만 빈 문자열이고 진행률은 그대로, 관리자는 저장된 그대로 받는다."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from auth import get_current_user
+    from routers.market_indicators import router
+    from services import leverage_service as svc
+
+    stored = {"running": True, "done": 2, "total": 6, "current": "2023년", "error": "2022: ZZCHECK 실패 이유"}
+    monkeypatch.setattr(svc, "_backfill_progress", dict(stored))
+    monkeypatch.setattr("routers.market_indicators.is_admin", lambda user_id: user_id == "admin-id")
+    app = FastAPI()
+    app.include_router(router)
+
+    def _get(user_id):
+        app.dependency_overrides[get_current_user] = lambda: user_id
+        resp = TestClient(app).get("/api/market/leverage/backfill/progress")
+        assert resp.status_code == 200
+        return resp.json()
+
+    assert _get("user-id") == {**stored, "error": ""}
+    # 일반 사용자가 먼저 불러도 원본은 그대로 남아 관리자에게 보인다.
+    assert _get("admin-id") == stored

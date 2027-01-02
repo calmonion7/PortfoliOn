@@ -1,3 +1,4 @@
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from unittest.mock import patch, MagicMock
@@ -17,6 +18,13 @@ admin_app.include_router(router)
 admin_app.dependency_overrides[get_current_user] = lambda: "test-user-id"
 admin_app.dependency_overrides[require_admin] = lambda: "admin-user-id"
 admin_client = TestClient(admin_app)
+
+
+@pytest.fixture(autouse=True)
+def _as_admin(monkeypatch):
+    """목록 조회가 역할을 DB에서 읽으므로 기본은 관리자로 둔다(일반 사용자 테스트만 False로 바꾼다)."""
+    monkeypatch.setattr("routers.batches.is_admin", lambda user_id: True)
+
 
 REQUIRED_FIELDS = {
     "id", "label", "category", "schedule_desc", "usage", "editable",
@@ -112,6 +120,45 @@ def test_recent_runs_included_from_job_runs():
     data = {b["id"]: b for b in resp.json()}
     assert data["daily_report_kr"]["recent_runs"] == runs
     assert data["guru_crawl"]["recent_runs"] == []
+
+
+_FAILED_RUN = {
+    "id": 7, "job_id": "leverage_fetch", "trigger": "auto", "status": "failed",
+    "started_at": "2026-01-02T07:00:00+09:00", "finished_at": "2026-01-02T07:00:05+09:00",
+    "error": "ZZCHECK 실패 이유", "payload": {"tickers": ["ZZCHECK"]},
+}
+
+
+def _leverage_runs(runs, admin):
+    """leverage_fetch에 runs가 저장된 상태에서 목록을 조회한다. (응답의 recent_runs, 역할 확인 mock)"""
+    with patch("routers.batches.is_admin", return_value=admin) as role, \
+         patch("routers.batches.job_runs.recent",
+               side_effect=lambda jid, *a, **k: runs if jid == "leverage_fetch" else []), \
+         patch("routers.batches.storage.get_batch_schedule", return_value=None), \
+         patch.object(__import__("scheduler"), "_scheduler") as mock_sched:
+        mock_sched.get_job.return_value = None
+        resp = client.get("/api/batches")
+    assert resp.status_code == 200
+    return {b["id"]: b for b in resp.json()}["leverage_fetch"]["recent_runs"], role
+
+
+def test_run_error_is_admin_only():
+    """일반 사용자는 error만 null이고 상태·시각·payload는 그대로, 관리자는 저장된 그대로 받는다."""
+    runs = [dict(_FAILED_RUN), {**_FAILED_RUN, "id": 6, "status": "success", "error": None}]
+
+    seen_by_user, _ = _leverage_runs(runs, admin=False)
+    assert seen_by_user == [{**_FAILED_RUN, "error": None}, runs[1]]
+
+    # 일반 사용자가 먼저 불러도 원본은 그대로 남아 관리자에게 보인다.
+    seen_by_admin, _ = _leverage_runs(runs, admin=True)
+    assert seen_by_admin == runs
+    assert seen_by_admin[0]["error"] == _FAILED_RUN["error"]
+
+
+def test_list_checks_role_once():
+    """배치마다가 아니라 요청마다 한 번만 역할을 확인한다."""
+    _, role = _leverage_runs([dict(_FAILED_RUN)], admin=False)
+    role.assert_called_once_with("test-user-id")
 
 
 def test_requires_authentication():

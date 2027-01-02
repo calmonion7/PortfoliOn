@@ -3,7 +3,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Body
 
 import scheduler
-from auth import get_current_user, require_admin
+from auth import get_current_user, is_admin, require_admin
 from services import job_runs, storage
 from services.batch_registry import BATCHES, get_batch
 from services.schedule_spec import validate_schedule_spec, describe_schedule
@@ -57,16 +57,21 @@ def list_batches(user_id: str = Depends(get_current_user)):
     """배치 현황: 레지스트리 + 다음 실행 시각 + 최근 실행로그 + (편집가능 시) 스케줄.
 
     편집 가능한 배치의 schedule_desc는 저장된 스케줄 spec에서 파생(정본).
-    비편집 배치는 레지스트리의 정적 문자열을 유지."""
+    비편집 배치는 레지스트리의 정적 문자열을 유지.
+    실행로그의 오류 내용(error)은 관리자에게만 준다."""
+    admin = is_admin(user_id)
     out = []
     for b in BATCHES:
         sched = _schedule_for(b)
         desc = _describe(b, sched)
+        runs = job_runs.recent(b["id"])
+        if not admin:
+            runs = [{**r, "error": None} for r in runs]
         out.append({
             **b,
             "schedule_desc": desc,
             "next_run": _next_run(b["scheduler_job_id"]),
-            "recent_runs": job_runs.recent(b["id"]),
+            "recent_runs": runs,
             "schedule": sched,
             "exchange": b.get("exchange"),
         })

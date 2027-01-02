@@ -217,6 +217,7 @@ def test_recommendation_work_swallows_funnel_errors(spy, monkeypatch):
 
 def test_batches_endpoint_exposes_recommendation_markets(client):
     with patch("routers.batches.job_runs.recent", return_value=[]), \
+         patch("routers.batches.is_admin", return_value=True), \
          patch("routers.batches.storage.get_batch_schedule", return_value=None), \
          patch.object(__import__("scheduler"), "_scheduler") as mock_sched:
         mock_sched.get_job.return_value = None

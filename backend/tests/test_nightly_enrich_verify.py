@@ -145,7 +145,7 @@ def test_verify_naive_timestamps_do_not_misjudge(run_status):
 
 
 def test_verify_partial_updates_with_missing_list(run_status):
-    """일부만 갱신 — partial + 미갱신 ticker가 error에 담긴다(카드가 recent_runs[].error로 노출)."""
+    """일부만 갱신 — partial + 미갱신 ticker가 error에 담긴다(관리자가 recent_runs[].error로 받는다)."""
     from scheduler import jobs
     nightly = _nightly_row({"tickers": ["AAPL", "005930"], "chunk": 5, "model": "opus"})
     enriched = [
