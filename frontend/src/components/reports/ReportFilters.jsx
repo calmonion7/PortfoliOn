@@ -2,13 +2,16 @@ export default function ReportFilters({
   activeTab, setActiveTab, holdingsCount, watchlistCount, ungeneratedCount, isAdmin, othersData,
   watchlistSub, setWatchlistSub, watchlistLowCount, watchlistHighCount, watchlistWarnCount,
   mCountAll, mCountKR, mCountUS, marketFilter, setMarketFilter,
-  listLoading, ungeneratedTickers, reportList, generating, genProgress, generateBatch, tabEntries,
+  listLoading, listUnknown, ungeneratedTickers, reportList, generating, genProgress, generateBatch, tabEntries,
 }) {
+  const count = (n) => listUnknown ? '—' : n
+  // 그외 탭의 시장 단추는 내 목록이 아니라 그외 목록을 센다
+  const marketUnknown = activeTab === 'others' ? othersData === null : listUnknown
   return (
     <>
       <div style={{ display: 'flex', borderBottom: '1px solid var(--border)', marginBottom: activeTab === 'watchlist' ? 0 : 12 }}>
-        <button className={`tab-btn${activeTab === 'holdings' ? ' active' : ''}`} onClick={() => setActiveTab('holdings')}>보유<span className="tab-cnt">{holdingsCount}</span></button>
-        <button className={`tab-btn${activeTab === 'watchlist' ? ' active' : ''}`} onClick={() => setActiveTab('watchlist')}>관심<span className="tab-cnt">{watchlistCount}</span></button>
+        <button className={`tab-btn${activeTab === 'holdings' ? ' active' : ''}`} onClick={() => setActiveTab('holdings')}>보유<span className="tab-cnt">{count(holdingsCount)}</span></button>
+        <button className={`tab-btn${activeTab === 'watchlist' ? ' active' : ''}`} onClick={() => setActiveTab('watchlist')}>관심<span className="tab-cnt">{count(watchlistCount)}</span></button>
         {ungeneratedCount > 0 && (
           <button className={`tab-btn${activeTab === 'ungenerated' ? ' active' : ''}`} onClick={() => setActiveTab('ungenerated')} style={{ color: activeTab === 'ungenerated' ? 'var(--accent)' : 'var(--warn)' }}>미생성<span className="tab-cnt">{ungeneratedCount}</span></button>
         )}
@@ -20,9 +23,9 @@ export default function ReportFilters({
       </div>
       {activeTab === 'watchlist' && (
         <div style={{ display: 'flex', borderBottom: '1px solid var(--border)', marginBottom: 8, marginTop: 4 }}>
-          <button className="tab-btn sm" style={{ color: watchlistSub === 'low' ? 'var(--semantic-buy)' : 'var(--text-3)', borderBottomColor: watchlistSub === 'low' ? 'var(--semantic-buy)' : 'transparent', fontWeight: watchlistSub === 'low' ? 600 : 400 }} onClick={() => setWatchlistSub('low')}>목표≥40%<span className="tab-cnt">{watchlistLowCount}</span></button>
-          <button className="tab-btn sm" style={{ color: watchlistSub === 'high' ? 'var(--semantic-sell)' : 'var(--text-3)', borderBottomColor: watchlistSub === 'high' ? 'var(--semantic-sell)' : 'transparent', fontWeight: watchlistSub === 'high' ? 600 : 400 }} onClick={() => setWatchlistSub('high')}>목표&lt;40%<span className="tab-cnt">{watchlistHighCount}</span></button>
-          <button className="tab-btn sm" style={{ color: watchlistSub === 'warn' ? 'var(--warn)' : 'var(--text-3)', borderBottomColor: watchlistSub === 'warn' ? 'var(--warn)' : 'transparent', fontWeight: watchlistSub === 'warn' ? 600 : 400 }} onClick={() => setWatchlistSub('warn')}>⚠ 경고<span className="tab-cnt">{watchlistWarnCount}</span></button>
+          <button className="tab-btn sm" style={{ color: watchlistSub === 'low' ? 'var(--semantic-buy)' : 'var(--text-3)', borderBottomColor: watchlistSub === 'low' ? 'var(--semantic-buy)' : 'transparent', fontWeight: watchlistSub === 'low' ? 600 : 400 }} onClick={() => setWatchlistSub('low')}>목표≥40%<span className="tab-cnt">{count(watchlistLowCount)}</span></button>
+          <button className="tab-btn sm" style={{ color: watchlistSub === 'high' ? 'var(--semantic-sell)' : 'var(--text-3)', borderBottomColor: watchlistSub === 'high' ? 'var(--semantic-sell)' : 'transparent', fontWeight: watchlistSub === 'high' ? 600 : 400 }} onClick={() => setWatchlistSub('high')}>목표&lt;40%<span className="tab-cnt">{count(watchlistHighCount)}</span></button>
+          <button className="tab-btn sm" style={{ color: watchlistSub === 'warn' ? 'var(--warn)' : 'var(--text-3)', borderBottomColor: watchlistSub === 'warn' ? 'var(--warn)' : 'transparent', fontWeight: watchlistSub === 'warn' ? 600 : 400 }} onClick={() => setWatchlistSub('warn')}>⚠ 경고<span className="tab-cnt">{count(watchlistWarnCount)}</span></button>
         </div>
       )}
       <div style={{ display: 'flex', gap: 6, marginBottom: 10, justifyContent: 'flex-start' }}>
@@ -32,7 +35,7 @@ export default function ReportFilters({
             onClick={() => setMarketFilter(val)}
             className={`filter-chip${marketFilter === val ? ' is-active' : ''}`}
           >
-            {label} <span className="mono tnum" style={{ fontSize: 9, opacity: 0.8 }}>({cnt})</span>
+            {label} <span className="mono tnum" style={{ fontSize: 9, opacity: 0.8 }}>({marketUnknown ? '—' : cnt})</span>
           </button>
         ))}
       </div>

@@ -68,6 +68,12 @@ await drive("holdings-flow", "http://127.0.0.1:4370", async (t) => {
   const main = page.locator(".reports-main"), pin = item.getByTitle("고정", { exact: true });
   const shown = (el) => el.waitFor().then(() => true, () => false);
   const clickAndAsk = (button) => Promise.all([page.waitForResponse(list), button.click()]);
+  // 받지 못한 목록의 종목 수는 0이 아니라 「—」다(보유·관심 탭, 시장 단추 3개). 폰 배치의 상세가 아닌 목록 화면에서 센다
+  const unknownCounts = async (label) => {
+    const texts = await page.locator(".reports-filters button").allInnerTexts();
+    const counted = texts.filter((s) => /^(보유|관심|전체|🇰🇷 국내|🇺🇸 해외)/.test(s));
+    ok(`${label}: 보유·관심·시장 단추의 수가 「—」다`, counted.length === 5 && counted.every((s) => s.includes("—") && !/\d/.test(s)), texts.join(" | "));
+  };
   let down = true;
   await page.route(list, (r) => down ? r.fulfill({ status: 500, json: {} }) : r.fallback());
   for (const width of [360, 641, 768]) {
@@ -79,6 +85,7 @@ await drive("holdings-flow", "http://127.0.0.1:4370", async (t) => {
     const seen = [await side.isVisible(), await main.isVisible(), await retry.count()];
     ok(`${label}: 옆 목록의 안내만 보이고 「다시 시도」가 하나다`, seen[0] && !seen[1] && seen[2] === 1, seen.join(" "));
     await fits(label);
+    await unknownCounts(label);
     if (width !== 641) await snap(`1-list-failed-${width}`);
     if (seen[2] !== 1) continue;
     const { height } = await retry.boundingBox();
@@ -104,6 +111,7 @@ await drive("holdings-flow", "http://127.0.0.1:4370", async (t) => {
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto(`${BASE}/reports`);
   await page.getByTestId("report-list-error").waitFor();
+  await unknownCounts("폭 1280 목록 조회 실패");
   ok("폭 1280 목록 조회 실패: 보이는 「다시 시도」가 하나다", await retry.count() === 1, String(await retry.count()));
   await page.unroute(list);
   await page.goto(`${BASE}/reports`);
