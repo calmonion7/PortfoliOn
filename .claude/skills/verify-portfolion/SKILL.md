@@ -59,6 +59,7 @@ node .claude/skills/verify-portfolion/scripts/<script>.mjs --out "$EVIDENCE_DIR/
 | [market-card-title](./features/market-card-title.md) | `market-card-title.mjs` |
 | [market-date-axis](./features/market-date-axis.md) | `market-date-axis.mjs` |
 | [my-name](./features/my-name.md) | `my-name.mjs` |
+| [screen-width](./features/screen-width.md) | `screen-width.mjs` |
 | [social-login-notice](./features/social-login-notice.md) | `social-login-notice.mjs` |
 
 - `0` 은 모두 통과, `1` 은 실패이거나 단언이 없음.

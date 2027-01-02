@@ -270,53 +270,49 @@ export default function Settings() {
   const showAccount = isAdmin
   const activeTab = tab === 'account' && !showAccount ? 'batch' : tab
 
-  if (isMobile) return (
+  // 틀은 하나여야 한다 — 폭에 따라 다른 뿌리를 반환하면 React가 탭 내용을 새로 만들어 펼친 배치와 고치던 일정·권한이 지워지고 자료를 다시 받는다.
+  return (
     <>
-      <header className="appbar">
-        <h1>설정</h1>
-      </header>
+      {isMobile && (
+        <header className="appbar">
+          <h1>설정</h1>
+        </header>
+      )}
+      {isMobile && (
+        <div className="seg-pad">
+          <div className="seg">
+            <button className={activeTab === 'batch' ? 'is-active' : ''} onClick={() => setTab('batch')}>배치</button>
+            {showAccount && (
+              <button className={activeTab === 'account' ? 'is-active' : ''} onClick={() => setTab('account')}>권한·계정</button>
+            )}
+          </div>
+        </div>
+      )}
+      <div className={isMobile ? undefined : 'page'}>
+        {!isMobile && (
+          <div className="page-head">
+            <h1 className="page-title">설정</h1>
+          </div>
+        )}
+        {!isMobile && (
+          <div style={{ display: 'flex', borderBottom: '1px solid var(--border)', marginBottom: 24 }}>
+            <button className={`tab-btn${activeTab === 'batch' ? ' active' : ''}`} onClick={() => setTab('batch')}>배치</button>
+            {showAccount && (
+              <button className={`tab-btn${activeTab === 'account' ? ' active' : ''}`} onClick={() => setTab('account')}>권한·계정</button>
+            )}
+          </div>
+        )}
 
-      <div className="seg-pad">
-        <div className="seg">
-          <button className={activeTab === 'batch' ? 'is-active' : ''} onClick={() => setTab('batch')}>배치</button>
-          {showAccount && (
-            <button className={activeTab === 'account' ? 'is-active' : ''} onClick={() => setTab('account')}>권한·계정</button>
-          )}
+        <div style={isMobile ? { padding: '0 20px 20px' } : undefined}>
+          {activeTab === 'batch'   && <BatchHub isAdmin={isAdmin} />}
+          {activeTab === 'account' && showAccount && <PermissionManager />}
+        </div>
+
+        <div style={isMobile ? { padding: '0 20px 20px' } : { marginTop: 24 }}>
+          <div className="s-group-h" style={{ paddingLeft: 0, paddingRight: 0 }}>진단 로그</div>
+          <DiagLog />
         </div>
       </div>
-
-      <div style={{ padding: '0 20px 20px' }}>
-        {activeTab === 'batch'   && <BatchHub isAdmin={isAdmin} />}
-        {activeTab === 'account' && showAccount && <PermissionManager />}
-      </div>
-
-      <div style={{ padding: '0 20px 20px' }}>
-        <div className="s-group-h" style={{ paddingLeft: 0, paddingRight: 0 }}>진단 로그</div>
-        <DiagLog />
-      </div>
     </>
-  )
-
-  return (
-    <div className="page">
-      <div className="page-head">
-        <h1 className="page-title">설정</h1>
-      </div>
-
-      <div style={{ display: 'flex', borderBottom: '1px solid var(--border)', marginBottom: 24 }}>
-        <button className={`tab-btn${activeTab === 'batch' ? ' active' : ''}`} onClick={() => setTab('batch')}>배치</button>
-        {showAccount && (
-          <button className={`tab-btn${activeTab === 'account' ? ' active' : ''}`} onClick={() => setTab('account')}>권한·계정</button>
-        )}
-      </div>
-
-      {activeTab === 'batch'   && <BatchHub isAdmin={isAdmin} />}
-      {activeTab === 'account' && showAccount && <PermissionManager />}
-
-      <div style={{ marginTop: 24 }}>
-        <div className="s-group-h" style={{ paddingLeft: 0, paddingRight: 0 }}>진단 로그</div>
-        <DiagLog />
-      </div>
-    </div>
   )
 }

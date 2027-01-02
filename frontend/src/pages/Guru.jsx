@@ -26,41 +26,42 @@ export default function Guru() {
       ? <GuruAllocation />
       : <GuruStats view={tab} />
 
-  if (isMobile) return (
+  // 틀은 하나여야 한다 — 폭에 따라 다른 뿌리를 반환하면 React가 body를 새로 만들어 검색어·정렬·범위가 처음으로 돌아가고 자료를 다시 받는다.
+  return (
     <>
-      <header className="appbar">
-        <h1>구루</h1>
-      </header>
-      <div className="seg-pad">
-        <div className="seg">
-          {TABS.map(t => (
-            <button key={t.key} className={tab === t.key ? 'is-active' : ''} onClick={() => setTab(t.key)}>
-              {t.label}
-            </button>
-          ))}
+      {isMobile && (
+        <header className="appbar">
+          <h1>구루</h1>
+        </header>
+      )}
+      {isMobile && (
+        <div className="seg-pad">
+          <div className="seg">
+            {TABS.map(t => (
+              <button key={t.key} className={tab === t.key ? 'is-active' : ''} onClick={() => setTab(t.key)}>
+                {t.label}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
-      <div className="m-page">
+      )}
+      <div className={isMobile ? 'm-page' : 'page'}>
+        {!isMobile && (
+          <div className="page-head">
+            <h1 className="page-title">구루 매니저</h1>
+          </div>
+        )}
+        {!isMobile && (
+          <div className="tabs" style={{ marginBottom: 18 }}>
+            {TABS.map(t => (
+              <button key={t.key} className={tab === t.key ? 'is-active' : ''} onClick={() => setTab(t.key)}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+        )}
         {body}
       </div>
     </>
-  )
-
-  return (
-    <div className="page">
-      <div className="page-head">
-        <h1 className="page-title">구루 매니저</h1>
-      </div>
-
-      <div className="tabs" style={{ marginBottom: 18 }}>
-        {TABS.map(t => (
-          <button key={t.key} className={tab === t.key ? 'is-active' : ''} onClick={() => setTab(t.key)}>
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {body}
-    </div>
   )
 }
