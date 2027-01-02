@@ -349,32 +349,29 @@ export default function GuruDetail() {
     </>
   )
 
-  if (isMobile) return (
+  // 틀은 하나여야 한다 — 폭에 따라 다른 뿌리를 반환하면 React가 도넛과 보유 목록을 새로 만든다.
+  return (
     <>
-      <header className="appbar">
-        {/* 펀드명은 바로 아래 줄에 따로 표시되므로 운용역만 — 목록 카드와 같은 표기.
-            전체 이름은 2줄로 접혀 스크롤 시 헤더 아래 잔여를 남겼다(task#229) */}
-        <h1>{person || fund}</h1>
-      </header>
-      <div className="m-page">
+      {isMobile && (
+        <header className="appbar">
+          {/* 펀드명은 바로 아래 줄에 따로 표시되므로 운용역만 — 목록 카드와 같은 표기.
+              전체 이름은 2줄로 접혀 스크롤 시 헤더 아래 잔여를 남겼다(task#229) */}
+          <h1>{person || fund}</h1>
+        </header>
+      )}
+      <div className={isMobile ? 'm-page' : 'page'}>
         {/* margin-top 0 — 상단 링크가 사라져 appbar 하단 패딩(14px)이 그대로 첫 여백이 된다(task#238) */}
-        {person && <p className="muted" style={{ fontSize: 13, margin: '0 0 14px' }}>{fund}</p>}
+        {isMobile && person && <p className="muted" style={{ fontSize: 13, margin: '0 0 14px' }}>{fund}</p>}
+        {!isMobile && (
+          <div className="page-head" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+            <h1 className="page-title serif">{person || fund}</h1>
+            {person && <p className="muted" style={{ fontSize: 13, margin: 0 }}>{fund}</p>}
+          </div>
+        )}
         {body}
       </div>
       {/* 목록 복귀 — 우하단 플로팅 pill(task#238, AnalystReport와 동일). fixed이므로 조상에 transform 금지(task#195) */}
       <Link to="/guru" className="list-pill">☰ 목록</Link>
     </>
-  )
-
-  return (
-    <div className="page">
-      <div className="page-head" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
-        <h1 className="page-title serif">{person || fund}</h1>
-        {person && <p className="muted" style={{ fontSize: 13, margin: 0 }}>{fund}</p>}
-      </div>
-      {body}
-      {/* 목록 복귀 — 우하단 플로팅 pill(task#238, AnalystReport와 동일). fixed이므로 조상에 transform 금지(task#195) */}
-      <Link to="/guru" className="list-pill">☰ 목록</Link>
-    </div>
   )
 }
