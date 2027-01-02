@@ -1,4 +1,4 @@
-// 리포트 상세 「지표 → 재무·수주」 실적·수주잔고 그래프와 「히스토리」 목표가 그래프의 금액 눈금과 실적 그래프의 증감률 글자가 360·1280 폭에서 잘리지 않는지 본다. launch-local.sh 로 띄운 것에서만 쓴다(리포트 상세는 바깥을 부를 수 있다).
+// 리포트 상세 「지표 → 재무·수주」 실적·수주잔고 그래프와 「히스토리」 목표가 그래프의 금액 눈금과 실적 그래프의 증감률 글자가 360·1280 폭에서 잘리지 않는지, 수주잔고의 분기 이름 네 개가 모두 보이는지 본다. launch-local.sh 로 띄운 것에서만 쓴다(리포트 상세는 바깥을 부를 수 있다).
 // ZZCHECK 는 미국 종목이라 브라우저에서 상세·목록 응답에 시장과 지어낸 실적을 끼워 넣고, 히스토리와 수주잔고는 지어낸 응답으로 채운다.
 // 사용:  BASE·PORTFOLION_TEST_PASSWORD 는 instance.env 의 값. node .claude/skills/verify-portfolion/scripts/chart-axis.mjs --out <캡처 폴더>
 import { drive, TICKER } from "./lib.mjs";
@@ -154,6 +154,7 @@ await drive("chart-axis", "http://127.0.0.1:4370", async (t) => {
       const chart = page.locator("div:has(> .rpt-title)").filter({ has: page.getByText(title, { exact: true }) }).locator(".recharts-wrapper > svg");
       const seen = await ticks(chart);
       ok(`${label}: 네 자리 억 눈금이 있다`, seen.all.some((v) => /^\d,\d{3}억$/.test(v)), seen.all.join(" "));
+      ok(`${label}: 분기 이름이 모두 보인다`, data.every((d) => seen.all.includes(d.quarter)), seen.all.join(" "));
       ok(`${label}: 축 글자가 잘리지 않는다`, seen.cut.length === 0, seen.cut.join(" / "));
       await fits(label);
       await chart.evaluate((el) => el.scrollIntoView({ block: "center" }));
