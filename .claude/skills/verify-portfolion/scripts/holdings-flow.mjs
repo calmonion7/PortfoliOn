@@ -41,27 +41,59 @@ await drive("holdings-flow", "http://127.0.0.1:4370", async (t) => {
   await page.goto(`${BASE}/reports`);
   await tab("관심").click();
   const item = page.locator(".report-item").filter({ hasText: TICKER });
+  const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+  /** 한 줄 안의 글과 단추의 자리 */
+  const measure = async () => {
+    await item.getByText("심층", { exact: true }).waitFor();
+    await item.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished))); // 나타나는 도중에는 자리가 다르다
+    return item.evaluate((el, ticker) => {
+      const box = (n) => { const { left, top, right, bottom, width, height } = n.getBoundingClientRect(); return { left, top, right, bottom, width, height }; };
+      const text = (t) => box([...el.querySelectorAll("span, div")].find((n) => n.textContent === t));
+      const { left, right } = box(el);
+      return { left, right, textRight: box(el.firstElementChild).right, code: text(ticker), deep: text("심층"), name: box(el.firstElementChild.querySelector(":scope > div")), buttons: [...el.querySelectorAll("button")].map((n) => ({ name: n.title || n.textContent, ...box(n) })) };
+    }, TICKER);
+  };
   for (const width of [641, 768]) {
     await page.setViewportSize({ width, height: 820 });
     await page.locator("header.appbar").waitFor();
     const rowSeen = await item.waitFor({ timeout: 5000 }).then(() => true, () => false);
     ok(`폭 ${width} 목록: 종목이 표가 아니라 한 줄로 보인다`, rowSeen && !(await card.isVisible()));
     if (!rowSeen) continue;
-    await item.getByText("심층", { exact: true }).waitFor();
-    await item.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished))); // 나타나는 도중에는 자리가 다르다
-    const row = await item.evaluate((el, ticker) => {
-      const box = (n) => { const { left, top, right, bottom, width, height } = n.getBoundingClientRect(); return { left, top, right, bottom, width, height }; };
-      const text = (t) => box([...el.querySelectorAll("span")].find((n) => n.textContent === t));
-      return { right: box(el).right, code: text(ticker), deep: text("심층"), buttons: [...el.querySelectorAll("button")].map((n) => ({ name: n.title, ...box(n) })) };
-    }, TICKER);
-    const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+    const row = await measure();
     ok(`폭 ${width} 목록: 고정·수정·보유로 이동·삭제가 44px 이상이다`, row.buttons.map((b) => b.name).join() === "고정,수정,보유로 이동,삭제" && row.buttons.every((b) => b.width >= 44 && b.height >= 44), JSON.stringify(row.buttons));
     ok(`폭 ${width} 목록: 단추가 종목 코드와 「심층」을 덮지 않고 줄 안에 있다`, row.buttons.every((b) => apart(b, row.code) && apart(b, row.deep) && b.right <= row.right), JSON.stringify(row));
     ok(`폭 ${width} 목록: 「심층」이 한 줄이다`, row.deep.height > 0 && row.deep.height < 20, JSON.stringify(row.deep));
     await fits(`폭 ${width} 목록`);
     if (width === 768) await snap("1-list-768");
   }
+  // 769px 부터는 상세 옆의 좁은 목록에 같은 줄이 보인다. 단추가 하나 더 있는 관리자도 본다(시험 계정은 일반 사용자라 역할만 바꿔 답한다).
+  // 긴 이름이 칸을 넘지 않는지도 보려고 이름만 길게 바꿔 답한다
+  const me = "**/api/auth/me", names = "**/api/report/list";
+  const rewrite = (change) => async (r) => { const res = await r.fetch(); await r.fulfill({ response: res, json: change(await res.json()) }); };
+  await page.route(names, rewrite((body) => JSON.parse(JSON.stringify(body).replaceAll("검증용 가짜 종목", "검증용 가짜 종목 ".repeat(5).trim()))));
+  for (const [who, buttons] of [["관리자", "생성,고정,수정,보유로 이동,삭제"], ["일반 사용자", "고정,수정,보유로 이동,삭제"]]) {
+    if (who === "관리자") await page.route(me, rewrite((body) => ({ ...body, role: "admin" })));
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await page.goto(`${BASE}/reports`);
+    await tab("관심").click();
+    await card.click(); // 「생성」은 누르지 않는다. 리포트를 새로 만든다
+    await head.getByText("$100.00").waitFor();
+    for (const width of [769, 1024, 1280]) {
+      const label = `폭 ${width} 상세 옆 목록(${who})`;
+      await page.setViewportSize({ width, height: 820 });
+      await page.locator("header.appbar").waitFor({ state: "hidden" });
+      const row = await measure();
+      ok(`${label}: 단추가 ${buttons.split(",").length}개다`, row.buttons.map((b) => b.name).join() === buttons, JSON.stringify(row.buttons));
+      ok(`${label}: 단추가 종목 코드, 「심층」, 종목 이름을 덮지 않고 줄 안에 있다`, row.buttons.every((b) => [row.code, row.deep, row.name].every((t) => apart(b, t)) && b.left >= row.left && b.right <= row.right), JSON.stringify(row));
+      ok(`${label}: 글 칸이 줄 안에 있다`, row.textRight <= row.right && row.name.right <= row.right, JSON.stringify(row));
+      await fits(label);
+      if (who === "관리자" && width === 769) await snap("1-side-admin-769");
+    }
+    await page.unroute(me);
+  }
+  await page.unroute(names);
   await page.unroute(pubs);
+  await page.goto(`${BASE}/reports`);
 
   // 목록을 받지 못해도 「다시 시도」로 되살린다. 앞 화면의 요청이 끼어들 수 있어 횟수로 세지 않고 켜고 끈다
   const list = "**/api/report/list", retry = page.getByRole("button", { name: "다시 시도" }); // 숨은 단추는 잡히지 않는다

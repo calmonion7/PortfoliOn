@@ -346,6 +346,10 @@
 
 @media (min-width: 769px) {
   .reports-layout[data-view="list"] .reports-sidebar { display: none; }
+  /* 옆 목록은 좁아 단추를 글 아래 줄에 둔다. 글 칸을 늘리지 않으면 긴 이름이 칸을 넘는다 */
+  .report-item { flex-direction: column; }
+  .report-item > :first-child { align-self: stretch; }
+  .report-item > :last-child { align-self: flex-end; }
 }
 
 /* ----- DETAIL HEADER ----- */
