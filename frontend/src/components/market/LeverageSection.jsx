@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react'
 import api from '../../api'
 import {
-  ComposedChart, Area, XAxis, YAxis, CartesianGrid,
+  ComposedChart, Area, XAxis, YAxis,
   Tooltip, Legend, ResponsiveContainer,
 } from 'recharts'
-import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, Line } from './marketUtils.jsx'
+import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, Line, DateGrid } from './marketUtils.jsx'
 import { GlossaryRechartsLegend } from '../Glossary.jsx'
 
 // 가운뎃점 뒤에서는 keep-all 이어도 줄이 바뀐다. 한 덩어리로 묶어 둔다
@@ -79,7 +79,7 @@ export default function LeverageSection() {
       <div style={{ outline: 'none', WebkitTapHighlightColor: 'transparent' }}>
       <ResponsiveContainer width="100%" height={220}>
         <ComposedChart data={history} margin={{ top: 4, right: 16, left: 0, bottom: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+          <DateGrid />
           <XAxis
             dataKey="date"
             tick={{ fontSize: 10, fill: 'var(--text-3)' }}

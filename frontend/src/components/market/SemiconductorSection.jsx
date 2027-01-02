@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import api from '../../api'
-import { LineChart, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
-import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, Line } from './marketUtils.jsx'
+import { LineChart, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
+import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, Line, DateGrid } from './marketUtils.jsx'
 
 const DEFAULT_ITEM = 'dram:475'
 const fmt = (v, d = 2) => (v == null ? '-' : v.toLocaleString(undefined, { maximumFractionDigits: d }))
@@ -27,7 +27,7 @@ function LineBox({ title, data, color }) {
       <div className="sub">{title}</div>
       <ResponsiveContainer width="100%" height={180}>
         <LineChart data={data} margin={{ top: 4, right: 16, left: 0, bottom: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+          <DateGrid />
           <XAxis dataKey="date" tick={{ fontSize: 10, fill: 'var(--text-3)' }} tickFormatter={v => v.slice(5)}
                  interval="preserveStartEnd" minTickGap={16} />
           <YAxis tick={{ fontSize: 10, fill: 'var(--text-3)' }} domain={['auto', 'auto']} width={52} />
