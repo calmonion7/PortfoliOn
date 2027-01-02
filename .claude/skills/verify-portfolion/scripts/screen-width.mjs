@@ -1,5 +1,5 @@
-// 폰을 돌리듯 폭을 390→844→390 으로 바꿔도 「포트폴리오」와 「구루」에서 고른 것과 적던 것이 남고, 자료를 다시 받지 않으며, 산점도의 점이 새 폭에 맞는 자리에 있고 도넛이 온전한지 본다. launch-local.sh 로 띄운 것에서만 쓴다.
-// 전용 DB 에는 보유 종목과 시세와 구루가 없고 서버는 바깥에 물으므로, 포트폴리오와 분석과 구루 자료는 브라우저에서 지어낸 응답으로 막는다.
+// 폰을 돌리듯 폭을 390→844→390 으로 바꿔도 「포트폴리오」와 「구루」와 「설정」에서 고른 것과 적던 것이 남고, 자료를 다시 받지 않으며, 산점도의 점이 새 폭에 맞는 자리에 있고 도넛이 온전한지 본다. launch-local.sh 로 띄운 것에서만 쓴다.
+// 전용 DB 에는 보유 종목과 시세와 구루가 없고 서버는 바깥에 물으므로, 포트폴리오와 분석과 구루 자료는 브라우저에서 지어낸 응답으로 막는다. 배치 목록도 늘 같은 것을 보려고 지어낸다.
 // 사용:  BASE·PORTFOLION_TEST_PASSWORD 는 instance.env 의 값. node .claude/skills/verify-portfolion/scripts/screen-width.mjs --out <캡처 폴더>
 import { drive, TICKER } from "./lib.mjs";
 
@@ -16,6 +16,8 @@ const TOP10 = GURU_HOLDINGS.slice(0, 10);
 const MANAGERS = ["지어낸 운용역 나 - 지어낸 펀드 나", "지어낸 운용역 가 - 지어낸 펀드 가", "다른 펀드"].map((name, i) => ({ id: `zz${i}`, name, portfolio_value: (3 - i) * 1e9, num_stocks: GURU_HOLDINGS.length, top10: TOP10 }));
 const stats = () => TOP10.map((h, i) => ({ ticker: h.ticker, name: h.name, count: 10 - i, score: 3 - i * 0.2 }));
 const allocation = (n) => ({ total_value: 6e9, all_total_value: 9e9, manager_count: n, all_manager_count: 30, ticker_count: n, periods: { "Q3 2026": n }, estimated_count: 0, last_updated: "2026-12-31T09:00:00", rows: GURU_HOLDINGS.slice(0, n).map((h) => ({ ticker: h.ticker, name: h.name, value: h.weight_pct * 6e7, ratio: h.weight_pct, holder_count: 3 })) });
+const batch = (id, label, market, category) => ({ id, label, market, category, editable: true, schedule: { enabled: true, type: "daily", time: "08:00" }, schedule_desc: "매일 08:00", usage: ["지어낸 사용처"], source: ["지어낸 소스"], recent_runs: [{ status: "success", trigger: "auto", started_at: "2026-12-31T08:00:00+09:00", finished_at: "2026-12-31T08:01:00+09:00" }], next_run: "2027-01-01T08:00:00+09:00", manual_endpoint: null });
+const BATCHES = [batch("zz_kr", "지어낸 국내 배치", "KR", "report"), batch("zz_us1", "지어낸 해외 배치 가", "US", "report"), batch("zz_us2", "지어낸 해외 배치 나", "US", "market")];
 const REPLIES = {
   "/api/portfolio": () => ({ stocks: HOLDINGS, watchlist: [] }),
   "/api/stocks/dashboard": () => ({ holdings: HOLDINGS, totals: null }),
@@ -29,6 +31,8 @@ const REPLIES = {
   "/api/guru/stats/popularity": stats,
   "/api/guru/stats/weighted": stats,
   "/api/guru/stats/allocation": (q) => allocation(Number(q.get("top")) || 30),
+  "/api/batches": () => BATCHES,
+  "/api/batches/fomc-coverage": () => ({ needs_update: false }),
 };
 const pct = (now, was) => parseFloat(((now - was) / was * 100).toFixed(1));
 
@@ -188,5 +192,15 @@ await drive("screen-width", "http://127.0.0.1:4370", async ({ BASE, page, ok, sn
     await donutText(label);
     const at = await pill.boundingBox(), view = page.viewportSize();
     ok(`${label}: 「☰ 목록」이 화면 오른쪽 아래에 하나 떠 있다`, await pill.count() === 1 && Math.abs(at.x + at.width - (view.width - 20)) <= 1 && at.y > view.height / 2 && at.y + at.height <= view.height, JSON.stringify(at));
+  });
+
+  await page.goto(`${BASE}/settings`);
+  await button("해외").click();
+  const heads = page.locator(".list-card > button");
+  await heads.filter({ hasText: "지어낸 해외 배치 나" }).click();
+  await turn("설정", 1, async (label) => {
+    ok(`${label}: 고른 「해외」의 배치가 나온다`, await shown(page.locator("button.is-active", { hasText: "해외" })) && await heads.count() === 2, `${await heads.count()}개`);
+    ok(`${label}: 펼친 배치만 펼친 채 남는다`, (await heads.allInnerTexts()).map((t) => t.trim().at(-1)).join("") === "▼▲" && await shown(page.getByText("주기: 매일 08:00")), (await heads.allInnerTexts()).join(" / "));
+    ok(`${label}: 진단 로그가 하나다`, await page.getByTestId("diag-log-pre").count() === 1);
   });
 });
