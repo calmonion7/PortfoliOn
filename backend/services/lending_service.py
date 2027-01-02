@@ -12,7 +12,11 @@ _OP   = "getNatiAndForeLendAndBorrBalaCo_V2"
 def _api_get(page: int = 1, page_size: int = 1000) -> list[dict]:
     key = os.environ.get("KOFIA_API_KEY", "")
     url = f"{_BASE}/{_OP}?serviceKey={key}&resultType=json&numOfRows={page_size}&pageNo={page}"
-    r = requests.get(url, timeout=30, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        r = requests.get(url, timeout=30, headers={"User-Agent": "Mozilla/5.0"})
+    except requests.RequestException as e:
+        # 실패 종류만 남긴다 — 원래 예외의 글은 옮기지 않는다.
+        raise Exception(f"요청 실패: {type(e).__name__}") from None
     if not r.ok:
         raise Exception(f"HTTP {r.status_code}: {r.text[:200]}")
     body = r.json()["response"]["body"]
