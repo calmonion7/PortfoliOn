@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react'
-import { ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
+import { ComposedChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
 import api from '../../api'
 import { fmtEokWon, fmtSharesKr } from '../../utils'
 import { SectionTitle } from './reportUtils.jsx'
 import { GlossaryRechartsLegend } from '../Glossary.jsx'
+import { Line } from '../ChartLine.jsx'
 
 // 종목 공매도 추이 차트 (거래량 막대 + 비중% 라인, 잔고·거래대금은 툴팁/헤더). KR 전용.
 // 키움 ka10014 → /api/stocks/{ticker}/short-sell. 수급 추이(InvestorTrendSection) 옆에 배치.

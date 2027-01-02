@@ -14,8 +14,11 @@ vi.mock('recharts', () => {
     Line: Pass, Bar: None, XAxis: None, CartesianGrid: None, Tooltip: None, ReferenceLine: None,
     LabelList: (props) => { labels.push(props); return null },
     YAxis: (props) => { if (props.width === 'auto') axes.push(props); return null },
+    useChartWidth: () => 390,
   }
 })
+// 선(ChartLine)이 「동작 줄이기」를 읽는데 jsdom 에는 matchMedia 가 없다
+window.matchMedia = () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} })
 
 const rows = [{ period: '2025', revenue: 1.4e12, operating_income: 1e11, net_income: 9e10, fcf: 3e8 }]
 

@@ -1093,8 +1093,8 @@ frontend/src/
 
 - 수익/수출 계열(`components/market/M7EarningsSection.jsx`·`KrTop2Section.jsx`·`KrExportsSection.jsx`)은
   **dual Y-axis** — 좌 `yAxisId="left"`(금액), 우 `yAxisId="right"`(비중 %).
-- 시장 카드(`components/market/`)의 선은 recharts가 아니라 `marketUtils.jsx`의 `Line`을 쓴다 — recharts의
-  `Line`은 폭이 바뀌면 옛 길이로 선을 잘라 가운데가 빈다(회귀 테스트 `src/test/market-line-width.test.jsx`).
+- 움직임을 켠 선 차트는 모두 recharts가 아니라 `components/ChartLine.jsx`의 `Line`을 쓴다 — recharts의
+  `Line`은 폭이 바뀌면 옛 길이로 선을 잘라 가운데가 빈다(회귀 테스트 `src/test/chart-line-width.test.jsx`).
 - 축소 포맷은 `frontend/src/utils.js`의 `fmt*` 사용 — **입력 단위 확인 필수**
   (`fmtEokWon`은 억원 입력, 원 단위를 그대로 넘기면 1e8배 오표기).
 - `index.css`가 `.recharts-wrapper`/`.recharts-surface`의 `outline`·tap-highlight를 제거한다.

@@ -1,4 +1,5 @@
-import { ComposedChart, LineChart, Line, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
+import { ComposedChart, LineChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
+import { Line } from '../ChartLine.jsx'
 
 // ── 순수 헬퍼 (vitest 대상) ──────────────────────────────────────
 

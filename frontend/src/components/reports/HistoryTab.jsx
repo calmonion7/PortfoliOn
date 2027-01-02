@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
 import api from '../../api'
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Legend } from 'recharts'
+import { LineChart, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Legend } from 'recharts'
 import { fmtPrice as fmt } from '../../utils'
+import { Line } from '../ChartLine.jsx'
 import { TH, TD } from './reportUtils.jsx'
 import PriceMovesSection from './PriceMovesSection'
 

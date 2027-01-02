@@ -6,7 +6,8 @@
 // 섹션과 순중복이었고(source 제목을 여기·거기 두 번), CAGR은 formatMarketSummary가 이미
 // `, CAGR N%`로 문자열 끝에 붙이므로 배지가 같은 수치를 또 보여줬다. sources prop도 그래서 함께
 // 제거한다(이 파일 유일 소비처가 없어졌다).
-import { ComposedChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
+import { ComposedChart, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
+import { Line } from '../ChartLine.jsx'
 import { splitSeries, formatMarketSize, formatMarketSummary } from '../reports/techReportUtils.js'
 
 // history/forecast를 연도 기준 단일 배열로 병합한다. 경계 연도(history 마지막 해)는 hist·fcst 양쪽에

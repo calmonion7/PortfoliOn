@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react'
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
+import { LineChart, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
 import api from '../../api'
 import { fmtSharesKr } from '../../utils'
 import { SectionTitle } from './reportUtils.jsx'
 import { GlossaryRechartsLegend } from '../Glossary.jsx'
+import { Line } from '../ChartLine.jsx'
 
 // 종목 수급 추이 차트 (외국인/기관/개인 누적 순매수 + 외국인 보유율). KR 전용.
 // 랭킹 모달과 리포트 상세에서 공유.
