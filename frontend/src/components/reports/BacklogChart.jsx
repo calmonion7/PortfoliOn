@@ -74,8 +74,8 @@ export default function BacklogChart({ data }) {
         <ResponsiveContainer width="100%" height={180}>
           <ComposedChart data={chartData} margin={{ top: 8, right: 36, left: 0, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
-            <XAxis dataKey="quarter" tick={axisStyle} axisLine={false} tickLine={false} />
-            <YAxis yAxisId="left" tickFormatter={fmtEokWon} tick={axisStyle} axisLine={false} tickLine={false} width={40} />
+            <XAxis dataKey="quarter" tick={axisStyle} axisLine={false} tickLine={false} minTickGap={2} />
+            <YAxis yAxisId="left" tickFormatter={fmtEokWon} tick={axisStyle} axisLine={false} tickLine={false} width="auto" />
             <YAxis yAxisId="right" orientation="right" tickFormatter={v => `${v}%`} tick={axisStyle} axisLine={false} tickLine={false} width={36} />
             <Tooltip content={<SingleTooltip />} />
             <ReferenceLine yAxisId="right" y={0} stroke="var(--border)" />
@@ -151,8 +151,8 @@ export default function BacklogChart({ data }) {
       <ResponsiveContainer width="100%" height={200}>
         <ComposedChart data={chartData} margin={{ top: 8, right: 36, left: 0, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
-          <XAxis dataKey="quarter" tick={axisStyle} axisLine={false} tickLine={false} />
-          <YAxis yAxisId="left" tickFormatter={fmtEokWon} tick={axisStyle} axisLine={false} tickLine={false} width={40} />
+          <XAxis dataKey="quarter" tick={axisStyle} axisLine={false} tickLine={false} minTickGap={2} />
+          <YAxis yAxisId="left" tickFormatter={fmtEokWon} tick={axisStyle} axisLine={false} tickLine={false} width="auto" />
           <YAxis yAxisId="right" orientation="right" tickFormatter={v => `${v}%`} tick={axisStyle} axisLine={false} tickLine={false} width={36} />
           <Tooltip content={<SegTooltip />} />
           <ReferenceLine yAxisId="right" y={0} stroke="var(--border)" />
