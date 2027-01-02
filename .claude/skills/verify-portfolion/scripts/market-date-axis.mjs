@@ -1,4 +1,4 @@
-// 「시장지표」 카드 14개의 차트에서 X축 날짜가 360·390·1280 폭에서 겹치거나 잘리지 않고 처음과 끝 날짜를 보이는지, 세로 점선이 날짜 자리와 맞는지, 선이 끊기지 않고 끝까지 이어지는지 본다. 「수급지표」의 레버리지 차트는 세로 점선만 본다. launch-local.sh 로 띄운 것에서만 쓴다.
+// 「시장지표」 카드 14개의 차트에서 X축 날짜가 360·390·1280 폭에서 겹치거나 잘리지 않고 처음과 끝 날짜를 보이는지, 세로 점선이 날짜 자리와 맞는지, 선이 끊기지 않고 끝까지 이어지는지 본다. 「수급지표」의 대차잔고 차트도 같은 것을 보고, 레버리지 차트는 세로 점선만 본다. launch-local.sh 로 띄운 것에서만 쓴다.
 // 전용 DB 에는 시장 자료가 없고 서버는 바깥에 물으므로, /api/market/ 는 브라우저에서 모두 지어낸 응답으로 막는다.
 // 사용:  BASE·PORTFOLION_TEST_PASSWORD 는 instance.env 의 값. node .claude/skills/verify-portfolion/scripts/market-date-axis.mjs --out <캡처 폴더>
 import { drive } from "./lib.mjs";
@@ -22,11 +22,14 @@ const survey = (from) => ({ history: line(LABOR, from, 90), latest: from + 6210,
 const sector = (from) => ({ ma3: line(FORMATION, from, 20), latest_raw: from + 1650, latest_ma3: from + 1620, latest_date: FORMATION.at(-1), prev_raw: from + 1600 });
 const inflation = (from) => ({ history: line(INFLATION, from, 0.01), latest: from + 0.99, latest_date: INFLATION.at(-1) });
 const signal = (date, i) => ({ date, signal: ["bullish", "bearish", "neutral"][i % 3], composite_pct: [0.7, -0.8, 0.1][i % 3], band: 0.4, actual_close_pct: [0.5, -0.6, 0.2][i % 3], hit: true });
+// 모양은 backend/services/lending_service.py 의 get_lending_data 와 같다
+const LENDINGS = MONTHS3Y.map((date, i) => ({ date, foreign_borrow: +(60 + i * 0.5).toFixed(2), domestic_borrow: +(30 + i * 0.3).toFixed(2), foreign_lend: +(10 + i * 0.1).toFixed(2), domestic_lend: +(45 + i * 0.2).toFixed(2), borrow_foreign_ratio: 66.7 }));
 const MEMORY = "지어낸 DRAM 16Gb", CREDIT = days(90).map((date, i) => ({ date, total_credit: +(18 + i * 0.02).toFixed(2), liquidation_ratio: +(0.5 + (i % 7) * 0.05).toFixed(2) }));
 const REPLIES = {
   indices: { indices: { gspc: { current: 5777, change_pct: 0.4, history: line(YEAR, 5000, 3) }, sox: { current: 5100, change_pct: 0.4, history: line(YEAR, 4000, 4) } } },
   semiconductor: { categories: [{ key: "dram", label: "DRAM", updated_at: YEAR.at(-1), items: [{ id: "dram:475", name: MEMORY, avg: 12.3, change_pct: 0.4, history: line(YEAR, 5, 0.02) }] }] },
   leverage: { history: CREDIT, latest: CREDIT.at(-1), signals: {} },
+  lending: { history: LENDINGS, latest: LENDINGS.at(-1) },
   "kospi-futures": { current: { price: 900, change_pct: 0.4, basis: 1.2, contract: "F 202703" }, history: FUTURES.map((date, i) => ({ date, close: 800 + i })) },
   treasury: {
     rates: Object.fromEntries(["3m", "5y", "10y", "30y"].map((k) => [k, { current: 4.2, change_bp: 1.5 }])),
@@ -67,6 +70,8 @@ const CARDS = {
   "신규 창업 신청 (미국)": [["정보", ends(FORMATION, 0, 7)], ["전문·과학·기술", ends(FORMATION, 0, 7)]],
   "코스피 방향 신호": [["합성 신호 vs 실제", ends(SIGNAL.slice(-60), 5)]],
 };
+/** 대차잔고 카드에는 소제목이 없다. 이 차트만 날짜를 2024.01 꼴로 적는다 */
+const LENDING = "대차잔고 추이 (내외국인)", LENDING_WANT = [["", ends(MONTHS3Y, 0, 7).replaceAll("-", ".")]];
 
 await drive("market-date-axis", "http://127.0.0.1:4370", async ({ BASE, page, ok, snap, enter }) => {
   let down = []; // 실패로 답할 자료
@@ -100,9 +105,8 @@ await drive("market-date-axis", "http://127.0.0.1:4370", async ({ BASE, page, ok
   });
 
   const cardOf = (title) => page.locator(".reveal", { has: page.locator(`.mkt-title:text-is("${title}")`) });
-  const check = async (width, title) => {
-    const card = cardOf(title), want = CARDS[title], label = `${width} ${title}`;
-    const boxes = card.locator(".chartbox", { has: page.locator(".recharts-wrapper text") });
+  /** boxes 는 차트 하나씩을 감싼 상자, want 는 차트마다 [소제목의 앞부분, 처음…끝 날짜] */
+  const measure = async (label, boxes, want) => {
     await boxes.nth(want.length - 1).waitFor().catch(() => {}); // 없으면 아래 단언이 카드 이름으로 실패한다
     await page.evaluate(() => document.fonts.ready);
     // 날짜는 클래스가 아니라 기하로 고른다: 그림 안 글자 가운데 가장 아래 행
@@ -115,7 +119,7 @@ await drive("market-date-axis", "http://127.0.0.1:4370", async ({ BASE, page, ok
       const pic = svg.getBoundingClientRect(), edge = box.closest(".reveal").getBoundingClientRect();
       const left = Math.max(pic.left, edge.left), right = Math.min(pic.right, edge.right);
       return {
-        sub: box.querySelector(".sub").textContent, n: row.length, ends: `${row[0].text}…${row.at(-1).text}`,
+        sub: box.querySelector(".sub")?.textContent ?? "", n: row.length, ends: `${row[0].text}…${row.at(-1).text}`,
         gap: +Math.min(...row.slice(1).map((r, i) => r.left - row[i].right)).toFixed(1),
         cut: row.filter((r) => r.left < left - 0.5 || r.right > right + 0.5 || r.bottom > pic.bottom + 0.5).map((r) => r.text),
       };
@@ -134,6 +138,16 @@ await drive("market-date-axis", "http://127.0.0.1:4370", async ({ BASE, page, ok
     ok(`${label}: 선이 끊기지 않고 끝까지 이어진다`, all((_, i) => curves[i].n > 0 && curves[i].holes.length === 0), say((_, i) => curves[i].holes.join(" ") || (curves[i].n ? "-" : "선이 없음")));
     console.log(`  ${say((c) => `날짜 ${c.n}개, 가장 좁은 사이 ${c.gap}px`)}`);
   };
+  const check = (width, title) => measure(`${width} ${title}`, cardOf(title).locator(".chartbox", { has: page.locator(".recharts-wrapper text") }), CARDS[title]);
+  const checkLending = async (label) => {
+    const boxes = cardOf(LENDING).locator(".recharts-responsive-container", { has: page.locator(".recharts-wrapper text") });
+    await measure(`${label} 대차잔고`, boxes, LENDING_WANT);
+    const n = await cardOf(LENDING).locator(".recharts-line-curve").count();
+    ok(`${label} 대차잔고: 선이 4개다`, n === 4, `${n}개`);
+    await fits(`${label} 대차잔고`);
+    await snap(`${label.replaceAll(" ", "-").replace("→", "-")}-lending`, false);
+  };
+  const openLending = () => cardOf(LENDING).getByRole("button").first().click();
   /** 펼친 채로 폭을 바꾸고, 그려져 있던 그림이 모두 새 폭에 들어갈 때까지 기다린다 */
   const resize = async (width) => {
     await page.setViewportSize({ width, height: 14000 });
@@ -205,11 +219,30 @@ await drive("market-date-axis", "http://127.0.0.1:4370", async ({ BASE, page, ok
       lines.map((l) => `날짜 ${l.ticks.map(Math.round).join("·")} 점선 ${l.grid.map(Math.round).join("·")}`).join(" / ") || "차트가 없음");
     await snap(`${label.replace("→", "-")}-flow`, false);
   };
+  // 대차잔고 카드는 접혀 있다. 레버리지 다음에 펼친다
   for (const width of [360, 390, 1280]) {
     await page.setViewportSize({ width, height: 1400 });
     await page.goto(`${BASE}/market/flow`);
     await dotted(`${width}`);
+    await openLending();
+    await checkLending(`${width}`);
+    if (width === 360) {
+      await openLending();
+      await cardOf(LENDING).locator(".recharts-responsive-container").waitFor({ state: "detached" });
+      await openLending();
+      await checkLending("360 다시 펼침");
+    }
   }
   await resize(360);
   await dotted("1280→360");
+  await checkLending("1280→360");
+
+  // 레버리지가 실패하면 대차잔고가 새 화면의 첫 차트다
+  down = ["leverage"];
+  for (const width of [360, 390, 1280]) {
+    await page.setViewportSize({ width, height: 1400 });
+    await page.goto(`${BASE}/market/flow`);
+    await openLending();
+    await checkLending(`${width} 먼저 펼침`);
+  }
 });
