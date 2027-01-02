@@ -908,7 +908,7 @@ if (err.response?.status === 401) {
 | MED | `pages/GuruStats.jsx::StatRow` — `row.score.toFixed(3)` | 같은 파일의 다른 필드는 전부 `?? '-'`인데 여기만 무가드 | **도달 불가** — `compute_weighted`가 `score`를 항상 세팅하고 `tab` 분기와 배열이 일치한다 |
 | MED | `pages/Settings.jsx::BatchHub` — `batches.filter(...)` | `batches.length === 0` 검사가 객체에선 false라 `.filter`까지 도달 | **도달 불가** — `routers/batches.py::list_batches`가 **리스트**를 반환한다(실측) |
 
-### 7.3 비동기 레이스 — **장부 6곳 + S0 신규 2곳 닫힘(task#379)** · **잔여 가드 4묶음 닫힘 + 7곳 제외(task#380)** · 범위 밖 미가드 2건 남음
+### 7.3 비동기 레이스 — **장부 6곳 + S0 신규 2곳 닫힘(task#379)** · **잔여 가드 4묶음 닫힘(task#380)** · **6곳 제외(task#380의 7곳 중 N10은 2027-01-02 닫힘)** · 범위 밖 미가드 2건 남음
 
 **참조 구현(그대로 둘 것)** — 세대 카운터를 `.then`·`.catch`·**`.finally`까지** 검사하는 올바른 형태:
 
@@ -944,7 +944,7 @@ if (err.response?.status === 401) {
 | — | N7 `contexts/AuthContext.jsx` `/me` | **제외(task#380, 비현실)** — 로그인 후 `/me` ~100ms 안에 로그아웃해야 성립. (재로그인 시 `setLoading(true)` 부재는 경합이 아닌 별개 발견) |
 | — | N12 `pages/Digest.jsx` | **제외(task#380, 순서상 비현실)** — 버튼은 로딩 중 보이나 가벼운 GET이 무거운 POST보다 늦게 착지해야 성립(task#379 S4의 「도달 불가」는 부정확) |
 | — | N13 `components/GlobalSearch.jsx` | **제외(task#380, 비현실)** — PC 인라인 검색은 남지만 `/api/stocks` ~100ms 안에 재검색·선택해야 성립 |
-| — | N10 `pages/Reports.jsx` 그외 탭 목록 | **제외(task#380, 도달 불가)** — 재조회 중 목록이 스켈레톤이라 전역삭제 진입점이 없다 |
+| ~~LOW~~ | ~~N10 `pages/Reports.jsx` 그외 탭 목록(`?scope=all` 이펙트)~~ | **닫힘(2027-01-02)** — 성립 조건은 **불러오는 중 탭 왕복**(그외→보유→그외)이다: 탭 단추는 로딩 중에도 눌리고 `othersData`가 아직 `null`이라 요청이 하나 더 나가며, 먼저 보낸 요청이 늦게 실패하면 받은 종목 위에 실패 안내가 떴다. task#380은 전역삭제 경로만 보고 제외했었다. 세대 카운터(`othersGenRef`) 3핸들러 — 탭을 떠난 사이 온 답을 살리려고 cleanup의 `cancelled`는 쓰지 않는다. 회귀 축 `report-list-three-state.test.jsx` |
 | — | N11 `components/BatchScheduleEditor.jsx` + `pages/Settings.jsx::BatchHub.load` | **제외(task#380, 비현실)** — `onSaved={load}`가 spec을 버리고 재조회만 하므로 ~100ms 안 이중 저장이 필요하다 |
 | MED | `hooks/useReportGeneration.js::generateOne`/`generateBatch` POST in-flight · 완료 후 목록 | **닫힘(task#383)** — POST 요청 세대(`reqRef`)로 밀린 요청의 늦은 응답을 규칙화(성공·409 무시, 그 밖의 실패는 종목명 토스트만)하고, 생성 후 목록은 `useReportList.refreshList`(조용한 재조회, 목록 세대 편입)로 바꿨다. 카드 본문 클릭도 `generating`이면 `generateOne`을 부르지 않는다(StockCard·TickerListItem) |
 | ? | `pages/GuruDetail.jsx` | **미판정** — task#379 S4가 도달 불가로 반박했으나 task#380은 재판정하지 않았다 |

@@ -254,4 +254,94 @@ describe('그외 탭도 동형으로 3상태를 지킨다', () => {
     expect(screen.queryByTestId(MAIN)).toBeNull()
     expect(screen.getByText('SIDEBAR_ZZZ')).toBeTruthy()
   })
+
+  // 불러오는 중에 다른 탭을 다녀오면 요청이 둘이 된다 — 마지막에 보낸 요청의 답만 화면을 바꾼다.
+  describe('불러오는 중에 다른 탭을 다녀와도 늦게 온 옛 답이 화면을 바꾸지 않는다', () => {
+    const ALL = '/api/report/list?scope=all'
+    const stock = (ticker) => ({ data: { [ticker]: { category: 'holdings', market: 'US', dates: ['2026-07-01'], summary: { market: 'US' }, is_mine: false } } })
+    const clickTab = (name) => settle(() => fireEvent.click(screen.getByRole('button', { name })))
+
+    /** 그외 탭을 연다. `?scope=all` 호출마다 deferred가 하나씩 쌓이고, 착지 순서는 테스트가 정한다. */
+    const openDeferred = async () => {
+      const reqs = []
+      mockList({
+        mine: ok({}),
+        others: () => new Promise((resolve, reject) => { reqs.push({ resolve, reject }) }),
+      })
+      await openOthers()
+      expect(reqs).toHaveLength(1)
+      return reqs
+    }
+    /** 그외 → 보유 → 그외. 첫 답이 아직 없으므로 요청이 하나 더 나간다. */
+    const openTwice = async () => {
+      const reqs = await openDeferred()
+      await clickTab(/^보유/)
+      await clickTab(/^그외/)
+      expect(reqs).toHaveLength(2)
+      return reqs
+    }
+    const expectNoError = () => {
+      expect(screen.queryByTestId(MAIN)).toBeNull()
+      expect(screen.queryByTestId(SIDE)).toBeNull()
+    }
+
+    it('ⓓ 요청 2가 성공한 뒤 요청 1이 실패해도 종목이 그대로 보인다', async () => {
+      const [r1, r2] = await openTwice()
+      await settle(() => r2.resolve(stock('NEW')))
+      console.warn.mockClear()
+      await settle(() => r1.reject(new Error('500')))
+
+      expect(screen.getByText('SIDEBAR_NEW')).toBeTruthy()
+      expectNoError()
+      expect(console.warn).not.toHaveBeenCalled()
+    })
+
+    it('ⓔ 요청 2를 기다리는 동안 요청 1이 실패해도 불러오는 중으로 남는다', async () => {
+      const [r1, r2] = await openTwice()
+      await settle(() => r1.reject(new Error('500')))
+
+      expectNoError()
+      // 옛 finally가 로딩을 끄면 아직 모르는 목록을 「없음」이라고 말하게 된다.
+      expect(screen.queryByText(/리포트가 없습니다/)).toBeNull()
+      expect(screen.queryByText('리포트 없음')).toBeNull()
+
+      await settle(() => r2.resolve(stock('NEW')))
+      expect(screen.getByText('SIDEBAR_NEW')).toBeTruthy()
+      expectNoError()
+    })
+
+    it('ⓕ 요청 2가 성공한 뒤 요청 1이 다른 종목으로 성공해도 요청 2의 종목이 남는다', async () => {
+      const [r1, r2] = await openTwice()
+      await settle(() => r2.resolve(stock('NEW')))
+      await settle(() => r1.resolve(stock('OLD')))
+
+      expect(screen.getByText('SIDEBAR_NEW')).toBeTruthy()
+      expect(screen.queryByText('SIDEBAR_OLD')).toBeNull()
+    })
+
+    it('ⓖ 요청 2가 실패하면 요청 1이 늦게 성공해도 안내가 남고, 「다시 시도」로 받는다', async () => {
+      const reqs = await openTwice()
+      await settle(() => reqs[1].reject(new Error('500')))
+      await settle(() => reqs[0].resolve(stock('OLD')))
+      expect(screen.getByTestId(MAIN)).toBeTruthy()
+      expect(screen.getByTestId(SIDE)).toBeTruthy()
+      expect(screen.queryByText('SIDEBAR_OLD')).toBeNull()
+
+      await settle(() => fireEvent.click(retryIn(MAIN)))
+      expect(callsOf(ALL)).toBe(3)
+      await settle(() => reqs[2].resolve(stock('NEW')))
+      expectNoError()
+      expect(screen.getByText('SIDEBAR_NEW')).toBeTruthy()
+    })
+
+    it('ⓗ 다른 탭에 있는 동안 온 답은 버리지 않는다 — 돌아오면 다시 묻지 않고 보여 준다', async () => {
+      const [r1] = await openDeferred()
+      await clickTab(/^보유/)
+      await settle(() => r1.resolve(stock('ZZZ')))
+      await clickTab(/^그외/)
+
+      expect(callsOf(ALL)).toBe(1)
+      expect(screen.getByText('SIDEBAR_ZZZ')).toBeTruthy()
+    })
+  })
 })

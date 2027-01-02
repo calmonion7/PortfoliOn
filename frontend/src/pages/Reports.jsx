@@ -103,20 +103,27 @@ export default function Reports({ initialTicker = null, navKey = null }) {
     handleSave, handleDelete, handleGlobalDelete, handlePromote, handlePinToggle, openEdit, openAdd,
   } = useStockManagement({ holdingMap, watchMap, fetchList, fetchAll, showToast, activeTab, setActiveTab, refreshOthers: () => setOthersData(null) })
 
+  // 세대 가드 — 불러오는 중에 다른 탭을 다녀오면 요청이 둘이 된다. 마지막으로 보낸 요청만 상태를
+  // 만진다(useReportList의 listGenRef와 동형). cleanup의 cancelled로 바꾸지 말 것 — 탭을 떠난 사이
+  // 온 답을 버리게 된다.
+  const othersGenRef = useRef(0)
   useEffect(() => {
     if (activeTab !== 'others' || !isAdmin || othersData !== null) return
+    const myGen = ++othersGenRef.current
     setOthersLoading(true)
     api.get('/api/report/list?scope=all')
       .then(({ data }) => {
+        if (myGen !== othersGenRef.current) return
         const all = data.stocks ?? data
         setOthersData(Object.fromEntries(Object.entries(all).filter(([, v]) => !v.is_mine)))
         setOthersFailed(false)
       })
       .catch((e) => {
+        if (myGen !== othersGenRef.current) return
         console.warn('[Reports] 그외 종목 목록(/api/report/list?scope=all) 조회 실패:', e)
         setOthersFailed(true)   // 실패를 「0건」으로 붕괴시키지 않는다 (task#307)
       })
-      .finally(() => setOthersLoading(false))
+      .finally(() => { if (myGen === othersGenRef.current) setOthersLoading(false) })
   }, [activeTab, isAdmin, othersData, othersReloadKey])
 
   /** 지금 보고 있는 탭의 조회가 **실패**했는가. 「0건」과 반드시 구별해 렌더해야 한다 —
