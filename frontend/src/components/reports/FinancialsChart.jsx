@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, LabelList, ComposedChart, Bar } from 'recharts'
+import { LineChart, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, LabelList, ComposedChart, Bar } from 'recharts'
 import { _weather, SectionTitle } from './reportUtils.jsx'
 import { GlossaryText } from '../Glossary.jsx'
+import { Line } from '../ChartLine.jsx'
 
 export default function FinancialsChart({ financials, financialsAnnual, market }) {
   const [finTab, setFinTab] = useState('annual')

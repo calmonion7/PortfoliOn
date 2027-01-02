@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import api from '../../api'
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
+import { LineChart, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import { fmtPrice as fmt } from '../../utils'
 import { _weather, SectionTitle } from './reportUtils.jsx'
+import { Line } from '../ChartLine.jsx'
 import { useToast } from '../Toast'
 import useIsMobile from '../../hooks/useIsMobile'
 

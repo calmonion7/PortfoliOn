@@ -1,9 +1,10 @@
 import {
-  ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid,
+  ComposedChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, ReferenceLine
 } from 'recharts'
 import { SectionTitle } from './reportUtils.jsx'
 import { GlossaryText } from '../Glossary.jsx'
+import { Line } from '../ChartLine.jsx'
 import { fmtEokWon } from '../../utils'
 
 const SECTOR_ORDER = ['항공', '방산', '해양', 'IT서비스', '항공우주']

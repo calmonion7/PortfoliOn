@@ -290,12 +290,13 @@ frontend/
     │
     ├── components/       ※ 아래 괄호 수치는 **디렉터리 엔트리 수**다(jsx·js·css·`*.test.*`·
     │                     하위 디렉터리 전부 포함). `ls <dir> | wc -l`로 재현된다.
-    │   ├── (루트 29 = 파일 22 + 하위 디렉터리 7)
+    │   ├── (루트 31 = 파일 24 + 하위 디렉터리 7)
     │   │                 Masthead · MobileNav · MobileTopActions · GlobalSearch · StockModal ·
     │   │                 StockSearchBox · PromoteModal · Toast · LoadingSpinner · Glossary ·
     │   │                 InstallPrompt · PermissionManager · PermissionPanel ·
     │   │                 BatchScheduleEditor(`skip_holidays` 스위치 — `exchange` 있는 배치만) · DiagLog ·
-    │   │                 **ErrorBoundary**(task#335, B48)   — jsx 16 + CSS 3 + `*.test.jsx` 3 = 22
+    │   │                 **ChartLine**(움직임을 켠 선 차트의 공용 `Line`) ·
+    │   │                 **ErrorBoundary**(task#335, B48)   — jsx 17 + CSS 3 + `*.test.jsx` 4 = 24
     │   ├── ui/ (17)      Badge(+MarketBadge·ChangeBadge) · Button · Card · Input · Skeleton ·
     │   │                 Stat · icons · GuruActivityBadge · InsiderBadge · SupplyBadge
     │   │                 └ index.js 배럴
