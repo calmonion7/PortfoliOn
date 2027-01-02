@@ -123,7 +123,7 @@ export function ErrorBox({ msg }) {
   return (
     <div style={{ textAlign: 'center', padding: 24, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
       <div className="sketch-draw" style={{ color: 'var(--text-3)' }}><SketchError size={96} /></div>
-      <span style={{ color: 'var(--color-error)', fontSize: 13 }}>{msg || '데이터를 불러오지 못했습니다.'}</span>
+      <span style={{ color: 'var(--color-error)', fontSize: 13, wordBreak: 'keep-all' }}>{msg || '데이터를 불러오지 못했습니다.'}</span>
     </div>
   )
 }
