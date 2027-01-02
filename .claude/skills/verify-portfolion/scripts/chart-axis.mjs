@@ -1,5 +1,5 @@
-// 리포트 상세 「지표 → 재무·수주」 실적 그래프와 「히스토리」 목표가 그래프의 금액 눈금과 실적 그래프의 증감률 글자가 360·1280 폭에서 잘리지 않는지 본다. launch-local.sh 로 띄운 것에서만 쓴다(리포트 상세는 바깥을 부를 수 있다).
-// ZZCHECK 는 미국 종목이라 브라우저에서 상세·목록 응답에 시장과 지어낸 실적을 끼워 넣고, 히스토리는 지어낸 응답으로 채운다.
+// 리포트 상세 「지표 → 재무·수주」 실적·수주잔고 그래프와 「히스토리」 목표가 그래프의 금액 눈금과 실적 그래프의 증감률 글자가 360·1280 폭에서 잘리지 않는지 본다. launch-local.sh 로 띄운 것에서만 쓴다(리포트 상세는 바깥을 부를 수 있다).
+// ZZCHECK 는 미국 종목이라 브라우저에서 상세·목록 응답에 시장과 지어낸 실적을 끼워 넣고, 히스토리와 수주잔고는 지어낸 응답으로 채운다.
 // 사용:  BASE·PORTFOLION_TEST_PASSWORD 는 instance.env 의 값. node .claude/skills/verify-portfolion/scripts/chart-axis.mjs --out <캡처 폴더>
 import { drive, TICKER } from "./lib.mjs";
 
@@ -37,9 +37,19 @@ const HISTORY = ["2026-12-01", "2026-12-08", "2026-12-15", "2026-12-22"].map((da
   rsi_daily: 50 + i, rsi_weekly: 55, rsi_monthly: 60,
 }));
 
+// 억원. 왼쪽 눈금의 가장 큰 값이 「1,800억」이 된다. 부문 있음은 분기 합의 최대가 1,800억
+const BACKLOG_AMOUNTS = [1200, 1500, 1650, 1800];
+const BACKLOG = ["2024Q4", "2025Q1", "2025Q2", "2025Q3"].map((quarter, i) => ({ quarter, amount: BACKLOG_AMOUNTS[i], unit: "억원", source: "dart", segments: null }));
+const BACKLOG_SEGMENTED = BACKLOG.map((row) => ({
+  ...row,
+  segments: [{ sector: "방산", entity: "가상방산", amount: row.amount - 600 }, { sector: "해양", entity: "가상해양", amount: 600 }],
+}));
+
 await drive("chart-axis", "http://127.0.0.1:4370", async (t) => {
   const { BASE, page, ok, snap, enter, tab } = t;
   let summary = KR;
+  // 수주잔고를 재는 동안만 채운다. 늘 주면 막대가 있는 그림으로 FCF 그래프를 고르는 단언에 두 개가 걸린다
+  let backlog = {};
   await page.route(new RegExp(`/api/report/${TICKER}/\\d{4}-\\d{2}-\\d{2}$`), async (r) => {
     const response = await r.fetch();
     const body = await response.json();
@@ -56,7 +66,7 @@ await drive("chart-axis", "http://127.0.0.1:4370", async (t) => {
   await page.route(`**/api/report/${TICKER}/moves`, (r) => r.fulfill({ json: { threshold_pct: 5, moves: [], closes: [] } }));
   // 국내 종목으로 보이면 바깥을 부를 수 있는 주소
   await page.route(`**/api/stocks/${TICKER}/news**`, (r) => r.fulfill({ json: { news: [] } }));
-  await page.route(`**/api/report/${TICKER}/backlog`, (r) => r.fulfill({ json: {} }));
+  await page.route(`**/api/report/${TICKER}/backlog`, (r) => r.fulfill({ json: backlog }));
 
   const openDetail = async () => {
     await page.goto(`${BASE}/reports`);
@@ -131,6 +141,26 @@ await drive("chart-axis", "http://127.0.0.1:4370", async (t) => {
       await charts.first().evaluate((el) => el.scrollIntoView({ block: "center" }));
       await snap(`${width}-${step}-${name}`, false);
     }
+
+    summary = KR;
+    for (const [name, data, title] of [
+      ["부문 없음", BACKLOG, "📦 수주잔고 추이"],
+      ["부문 있음", BACKLOG_SEGMENTED, "📦 수주잔고 추이 (사업부문별)"],
+    ]) {
+      backlog = data;
+      await open();
+      const label = `${width} 수주잔고 ${name}`;
+      // 제목(.rpt-title)을 바로 아래에 둔 카드
+      const chart = page.locator("div:has(> .rpt-title)").filter({ has: page.getByText(title, { exact: true }) }).locator(".recharts-wrapper > svg");
+      const seen = await ticks(chart);
+      ok(`${label}: 네 자리 억 눈금이 있다`, seen.all.some((v) => /^\d,\d{3}억$/.test(v)), seen.all.join(" "));
+      ok(`${label}: 축 글자가 잘리지 않는다`, seen.cut.length === 0, seen.cut.join(" / "));
+      await fits(label);
+      await chart.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await page.mouse.move(0, 0); // 탭을 누른 자리에 남은 마우스가 띄운 툴팁이 눈금을 가린다
+      await snap(`${width}-backlog-${data === BACKLOG ? "single" : "segmented"}`, false);
+    }
+    backlog = {};
 
     summary = KR_DECIMAL;
     await open();
