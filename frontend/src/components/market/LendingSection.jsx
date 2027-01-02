@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react'
 import api from '../../api'
 import {
-  LineChart, XAxis, YAxis, CartesianGrid,
+  LineChart, XAxis, YAxis,
   Tooltip, Legend, ResponsiveContainer,
 } from 'recharts'
-import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, EmptyNote, Line } from './marketUtils.jsx'
+import { DESC_STYLE, SectionCard, SectionCardLoading, SectionCardError, EmptyNote, DateGrid, Line } from './marketUtils.jsx'
 import { GlossaryRechartsLegend } from '../Glossary.jsx'
 
 export default function LendingSection() {
@@ -48,12 +48,13 @@ export default function LendingSection() {
         <div style={{ outline: 'none', WebkitTapHighlightColor: 'transparent' }}>
         <ResponsiveContainer width="100%" height={280}>
           <LineChart data={history} margin={{ top: 4, right: 16, left: 0, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+            <DateGrid />
             <XAxis
               dataKey="date"
               tickFormatter={xFmt}
               tick={{ fontSize: 10, fill: 'var(--text-3)' }}
-              interval={5}
+              interval="preserveStartEnd"
+              minTickGap={16}
             />
             <YAxis
               tick={{ fontSize: 10, fill: 'var(--text-3)' }}
