@@ -19,7 +19,7 @@
  * (빈 결과는 사실이므로 지우면 안 된다).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, act, fireEvent } from '@testing-library/react'
+import { render, screen, act, fireEvent, within } from '@testing-library/react'
 
 const getMock = vi.fn()
 vi.mock('../api', () => ({ default: { get: (...a) => getMock(...a), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }))
@@ -27,13 +27,18 @@ vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ role: 'admin', loa
 vi.mock('../components/Toast', () => ({ useToast: () => ({ showToast: vi.fn() }) }))
 vi.mock('../hooks/useIsMobile', () => ({ default: () => false }))
 vi.mock('../hooks/usePortfolioData', () => ({ default: () => ({ stocks: [], watchlist: [], fetchAll: vi.fn() }) }))
+// 고정·수정·삭제 뒤의 재조회는 이 훅이 받은 fetchList로 한다 — 잡아 두고 테스트가 직접 부른다.
+let refetchList
 vi.mock('../hooks/useStockManagement', () => ({
-  default: () => ({
-    modalOpen: false, setModalOpen: vi.fn(), editing: null, setEditing: vi.fn(), addMode: 'holding',
-    promoteTarget: null, setPromoteTarget: vi.fn(), mutError: '',
-    handleSave: vi.fn(), handleDelete: vi.fn(), handleGlobalDelete: vi.fn(), handlePromote: vi.fn(),
-    handlePinToggle: vi.fn(), openEdit: vi.fn(), openAdd: vi.fn(),
-  }),
+  default: ({ fetchList }) => {
+    refetchList = fetchList
+    return {
+      modalOpen: false, setModalOpen: vi.fn(), editing: null, setEditing: vi.fn(), addMode: 'holding',
+      promoteTarget: null, setPromoteTarget: vi.fn(), mutError: '',
+      handleSave: vi.fn(), handleDelete: vi.fn(), handleGlobalDelete: vi.fn(), handlePromote: vi.fn(),
+      handlePinToggle: vi.fn(), openEdit: vi.fn(), openAdd: vi.fn(),
+    }
+  },
 }))
 vi.mock('../hooks/useReportGeneration', () => ({
   default: () => ({ generating: null, genProgress: { done: 0, total: 0, failed: [] }, generateOne: vi.fn(), generateBatch: vi.fn(), cleanup: vi.fn() }),
@@ -42,7 +47,7 @@ vi.mock('../hooks/useReportGeneration', () => ({
 vi.mock('../components/reports/ReportDetailTabs', () => ({ default: () => null }))
 vi.mock('../components/reports/ReportDetailHeader', () => ({ default: () => null }))
 vi.mock('../components/reports/StockCard', () => ({ default: () => null }))
-vi.mock('../components/reports/TickerListItem', () => ({ default: () => null }))
+vi.mock('../components/reports/TickerListItem', () => ({ default: ({ ticker }) => <div>{`SIDEBAR_${ticker}`}</div> }))
 // ⚠️ `useReportList`·`useReportFilters`·`ReportFilters`는 **일부러 실물**을 쓴다 —
 //    `.catch` 부재가 바로 그 훅의 결함이고, 탭 전환도 실제 버튼으로 해야 others 경로를 탄다.
 
@@ -74,6 +79,11 @@ function mockList({ mine, others }) {
 const ok = (data) => () => Promise.resolve({ data })
 const boom = () => () => Promise.reject(new Error('500 Internal Server Error'))
 
+/** 안내는 오른쪽 칸과 옆 목록에 하나씩이고, 폭에 따라 CSS가 한쪽을 숨긴다(jsdom은 둘 다 본다). */
+const MAIN = 'report-list-error', SIDE = 'report-list-error-side'
+const retryIn = (testId) => within(screen.getByTestId(testId)).getByRole('button', { name: '다시 시도' })
+const callsOf = (url) => getMock.mock.calls.filter(([u]) => u === url).length
+
 beforeEach(() => {
   getMock.mockReset()
   vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -98,7 +108,7 @@ describe('리포트 목록 조회 실패는 「없음」이라고 말하지 않�
     const banner = screen.getByTestId('report-list-error')
     expect(banner.getAttribute('role')).toBe('alert')
     expect(banner.textContent).toContain('불러오지 못했습니다')
-    expect(screen.getByText('다시 시도')).toBeTruthy()
+    expect(retryIn(MAIN)).toBeTruthy()
   })
 
   it('ⓒ 대조군 — 성공 + 0건이면 빈 상태와 「지금 생성」 안내가 **그대로** 렌더된다', async () => {
@@ -124,10 +134,82 @@ describe('리포트 목록 조회 실패는 「없음」이라고 말하지 않�
     expect(screen.getByTestId('report-list-error')).toBeTruthy()
 
     fail = false
-    await settle(() => fireEvent.click(screen.getByText('다시 시도')))
+    await settle(() => fireEvent.click(retryIn(MAIN)))
 
     expect(screen.queryByTestId('report-list-error')).toBeNull()
     expect(screen.getByText(/리포트가 없습니다/)).toBeTruthy()   // 이제 「0건」은 사실이다
+  })
+})
+
+// ── 옆 목록 — 폰 배치(≤768px)의 목록 화면에서 보이는 것은 이쪽뿐이다 ──────────────
+describe('옆 목록의 실패 안내에서도 다시 받을 수 있다', () => {
+  const HELD = { AAA: { category: 'holdings', market: 'US', dates: ['2026-07-01'], summary: { market: 'US', price: 1 } } }
+
+  it('ⓐ 누르면 목록을 다시 묻고, 성공하면 두 안내가 모두 걷힌다', async () => {
+    let mine = boom()
+    mockList({ mine: () => mine() })
+    await settle(renderReports)
+    expect(screen.getByTestId(SIDE).getAttribute('role')).toBe('alert')
+    expect(screen.getByTestId(SIDE).textContent).toContain('목록을 불러오지 못했습니다')
+    expect(callsOf('/api/report/list')).toBe(1)
+
+    mine = ok(HELD)
+    await settle(() => fireEvent.click(retryIn(SIDE)))
+
+    expect(callsOf('/api/report/list')).toBe(2)
+    expect(screen.queryByTestId(SIDE)).toBeNull()
+    expect(screen.queryByTestId(MAIN)).toBeNull()
+    expect(screen.getByText('SIDEBAR_AAA')).toBeTruthy()
+  })
+
+  it('ⓑ 다시 실패하면 안내와 단추가 다시 나오고, 그 뒤 성공하면 걷힌다', async () => {
+    let mine = boom()
+    mockList({ mine: () => mine() })
+    await settle(renderReports)
+
+    await settle(() => fireEvent.click(retryIn(SIDE)))
+    expect(callsOf('/api/report/list')).toBe(2)
+    expect(retryIn(SIDE)).toBeTruthy()
+
+    mine = ok(HELD)
+    await settle(() => fireEvent.click(retryIn(SIDE)))
+    expect(screen.queryByTestId(SIDE)).toBeNull()
+    expect(screen.getByText('SIDEBAR_AAA')).toBeTruthy()
+  })
+
+  it('ⓒ 불러오는 동안에는 단추가 없다', async () => {
+    let mine = boom(), resolve
+    mockList({ mine: () => mine() })
+    await settle(renderReports)
+
+    mine = () => new Promise(res => { resolve = res })
+    await settle(() => fireEvent.click(retryIn(SIDE)))
+    expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull()
+
+    await settle(() => resolve({ data: HELD }))
+    expect(screen.queryByTestId(SIDE)).toBeNull()
+    expect(screen.getByText('SIDEBAR_AAA')).toBeTruthy()
+  })
+
+  it('ⓓ 목록을 받은 뒤 재조회가 실패하면 받은 종목과 단추가 함께 있다', async () => {
+    let mine = ok(HELD)
+    mockList({ mine: () => mine() })
+    await settle(renderReports)
+    expect(screen.queryByTestId(SIDE)).toBeNull()
+
+    mine = boom()
+    await settle(() => refetchList())
+
+    expect(screen.getByText('SIDEBAR_AAA')).toBeTruthy()
+    expect(retryIn(SIDE)).toBeTruthy()
+  })
+
+  it('ⓔ 대조군 — 성공 + 0건이면 옆 안내가 없다', async () => {
+    mockList({ mine: ok({}) })
+    await settle(renderReports)
+
+    expect(screen.queryByTestId(SIDE)).toBeNull()
+    expect(screen.getByText('리포트 없음')).toBeTruthy()
   })
 })
 
@@ -154,5 +236,22 @@ describe('그외 탭도 동형으로 3상태를 지킨다', () => {
     expect(screen.queryByTestId('report-list-error')).toBeNull()
     // 그외 탭에는 원래 「지금 생성」 오지시가 없다(남의 종목이므로) — 그 성질을 함께 못박는다.
     expect(screen.queryByText(/지금 생성/)).toBeNull()
+  })
+
+  it('ⓒ 옆 안내의 「다시 시도」는 내 목록이 아니라 ?scope=all을 다시 묻는다', async () => {
+    let others = boom()
+    mockList({ mine: ok({}), others: () => others() })
+    await openOthers()
+    const before = callsOf('/api/report/list')
+    expect(callsOf('/api/report/list?scope=all')).toBe(1)
+
+    others = ok({ ZZZ: { category: 'holdings', market: 'US', dates: ['2026-07-01'], summary: { market: 'US' }, is_mine: false } })
+    await settle(() => fireEvent.click(retryIn(SIDE)))
+
+    expect(callsOf('/api/report/list?scope=all')).toBe(2)
+    expect(callsOf('/api/report/list')).toBe(before)
+    expect(screen.queryByTestId(SIDE)).toBeNull()
+    expect(screen.queryByTestId(MAIN)).toBeNull()
+    expect(screen.getByText('SIDEBAR_ZZZ')).toBeTruthy()
   })
 })

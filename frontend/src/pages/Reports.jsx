@@ -253,7 +253,7 @@ export default function Reports({ initialTicker = null, navKey = null }) {
       />
     </div>
     {/* 딥링크 안내(task#378) — 사이드바·우측 패널 **밖**에 둔다. ≤768px 목록 뷰는 `.reports-main`을
-        `display:none`으로 숨기므로(pc.css, 641~768px 조회 실패만 예외) 우측 패널 안에 두면 모바일에서 통째로 안 보인다(uat215 실측). */}
+        `display:none`으로 숨기므로(pc.css) 우측 패널 안에 두면 모바일에서 통째로 안 보인다(uat215 실측). */}
     {view === 'list' && deepNotice && (
       <div ref={deepNoticeRef} role="status" data-testid="deeplink-notice" data-kind={deepNotice.kind}
            style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', margin: '0 0 12px', padding: '8px 12px', border: '1px solid var(--border)', borderRadius: 6, fontSize: 13, color: 'var(--text-2)', wordBreak: 'keep-all', overflowWrap: 'break-word' }}>
@@ -275,7 +275,7 @@ export default function Reports({ initialTicker = null, navKey = null }) {
         )}
       </div>
     )}
-    <div className="reports-layout" data-view={view} data-failed={activeFailed || undefined}>
+    <div className="reports-layout" data-view={view}>
       {/* 좌측 사이드바 */}
       <div className="reports-sidebar">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -284,7 +284,13 @@ export default function Reports({ initialTicker = null, navKey = null }) {
         {(activeTab === 'others' ? othersLoading : listLoading)
           ? <Skeleton variant="row" count={8} />
           : activeFailed
-            ? <p role="alert" data-testid="report-list-error-side" style={{ color: 'var(--color-error)', fontSize: 12 }}>목록을 불러오지 못했습니다</p>
+            ? (
+              <div role="alert" data-testid="report-list-error-side"
+                   style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', margin: '12px 0', color: 'var(--color-error)', fontSize: 12, wordBreak: 'keep-all' }}>
+                <span>목록을 불러오지 못했습니다</span>
+                <button className="btn" style={{ flexShrink: 0, minHeight: 44 }} onClick={retryActive}>다시 시도</button>
+              </div>
+            )
             : (activeEntries.length === 0)
               ? <p style={{ color: 'var(--text-3)', fontSize: 12 }}>리포트 없음</p>
               : null

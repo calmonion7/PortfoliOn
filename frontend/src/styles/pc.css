@@ -348,12 +348,6 @@
   .reports-layout[data-view="list"] .reports-sidebar { display: none; }
 }
 
-/* 목록 조회 실패 — 「다시 시도」는 .reports-main 에만 있어 이때는 그쪽을 보인다. 640px 이하는 아직 옆 목록의 글만 보인다 */
-@media (min-width: 641px) and (max-width: 768px) {
-  .reports-layout[data-view="list"][data-failed] .reports-sidebar { display: none; }
-  .reports-layout[data-view="list"][data-failed] .reports-main { display: block; }
-}
-
 /* ----- DETAIL HEADER ----- */
 .detail-header-nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .detail-header-title { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
