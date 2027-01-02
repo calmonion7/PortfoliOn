@@ -185,7 +185,7 @@ def _verify_nightly_enrich():
     window_start로 삼아 `tickers.enriched_at`과 대조한다(`enrich_verify.judge`). payload가
     없으면(기록 이전 run·fire 실패·대상 0 skip) 대조할 것이 없어 skipped다. 판정 결과는
     ⓐ 02:00 run 행의 status/error를 직접 UPDATE하고(거짓 초록을 그 자리에서 고친다)
-    ⓑ 이 잡 자신의 run에도 같은 상태를 남긴다(배치현황 카드가 recent_runs[].error로 노출).
+    ⓑ 이 잡 자신의 run에도 같은 상태를 남긴다(배치현황 응답의 recent_runs[].error — 내용은 관리자만 받는다).
 
     ⚠️ 알려진 한계 — 08:00은 「아직 처리 중」을 구별하지 못한다. 대상이 늘거나 청크가 느려
     02:00~08:00(5시간 반)을 넘기면 아직 처리 중인 티커가 미갱신으로 판정되고, 대조는 하루 1회라

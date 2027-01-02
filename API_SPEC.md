@@ -3007,11 +3007,11 @@ Cowork가 추출한 수주잔고 수치를 저장. `source`가 `'pending'`/`'llm
 | `timezone` | string | 잡 타임존(편집 불가 고정값). 편집 가능 배치에만 존재 |
 | `exchange` | string \| null | 세션 판정 거래소(`"XKRX"` \| `"XNYS"`). 등록된 배치(`daily_report_kr`·`daily_report_us`)만 `schedule.skip_holidays`를 켤 수 있다. 없으면 `null` |
 | `schedule` | object \| null | 현재 스케줄 스펙(저장값 없으면 기본 스펙). 편집 불가 배치(`consensus`)는 `null`. 선택 필드 `skip_holidays`(bool)가 켜져 있으면 세션 판정일이 `exchange` 거래소 휴장일일 때 실행을 건너뛴다 |
-| `recent_runs` | object[] | 그 배치의 최근 실행 로그(최신순, 최대 20건). 각 항목: `id`·`job_id`·`trigger`(`"auto"` \| `"manual"`)·`status`(`"running"` \| `"success"` \| `"partial"` \| `"skipped"` \| `"failed"`)·`started_at`·`finished_at`(string \| null)·`error`(string \| null)·`payload`(object \| null) |
+| `recent_runs` | object[] | 그 배치의 최근 실행 로그(최신순, 최대 20건). 각 항목: `id`·`job_id`·`trigger`(`"auto"` \| `"manual"`)·`status`(`"running"` \| `"success"` \| `"partial"` \| `"skipped"` \| `"failed"`)·`started_at`·`finished_at`(string \| null)·`error`(string \| null — **admin에게만** 내용을 준다. 그 외 사용자는 실패한 실행도 항상 `null`이니 실패 여부는 `status`로 판단)·`payload`(object \| null) |
 
 > 편집 불가 배치 `consensus`에는 `editable`/`timezone`/`schedule` 관련 필드가 없거나 `schedule: null`이다. `skip_holidays`가 켜진 배치는 `schedule_desc`에도 "· 휴장일 건너뜀" 접미가 붙는다(예: `"매주 월,화,수,목,금 20:30 · 휴장일 건너뜀"`).
 
-**`recent_runs[].payload`**: 그 실행이 무엇을 대상으로 했는지(선택, nullable) — 대부분의 배치는 `null`이고, 현재는 `cowork_enrich_nightly`만 쏜 ticker 목록을 채운다:
+**`recent_runs[].payload`**: 그 실행이 무엇을 대상으로 했는지(선택, nullable) — 대부분의 배치는 `null`이고, 현재는 `cowork_enrich_nightly`만 쏜 ticker 목록을 채운다(아래는 admin이 받는 예시 — 그 외 사용자는 `error`가 `null`):
 ```json
 {
   "id": 1042,
@@ -4173,7 +4173,7 @@ KOFIA 통계 API로 적재한 신용잔고·반대매매·시총 시계열(`mark
 
 ### `GET /api/market/leverage/backfill/progress`
 
-진행 중(또는 직전)인 레버리지 백필 작업의 진행상황을 반환한다. 백그라운드 백필 태스크가 갱신하는 인메모리 진행 상태(`_backfill_progress`)를 그대로 노출한다.
+진행 중(또는 직전)인 레버리지 백필 작업의 진행상황을 반환한다. 백그라운드 백필 태스크가 갱신하는 인메모리 진행 상태(`_backfill_progress`)를 반환하되, 오류 내용(`error`)은 **admin에게만** 준다.
 
 **Auth:** Bearer token 필요
 
@@ -4188,7 +4188,7 @@ KOFIA 통계 API로 적재한 신용잔고·반대매매·시총 시계열(`mark
 }
 ```
 
-> `total`은 백필 대상 연도(청크) 수, `done`은 완료된 청크 수, `current`는 처리 중 연도(완료 시 `"완료"`). 특정 연도 수집 실패 시 `error`에 `"<연도>: <메시지>"`가 담긴다. 백필을 한 번도 돌리지 않았으면 `running: false`, `done: 0`, `total: 0`, `current`/`error`는 빈 문자열.
+> `total`은 백필 대상 연도(청크) 수, `done`은 완료된 청크 수, `current`는 처리 중 연도(완료 시 `"완료"`). 특정 연도 수집 실패 시 `error`에 `"<연도>: <메시지>"`가 담긴다(admin만 — 그 외 사용자는 항상 빈 문자열). 백필을 한 번도 돌리지 않았으면 `running: false`, `done: 0`, `total: 0`, `current`/`error`는 빈 문자열.
 
 ### `POST /api/market/leverage/backfill`
 

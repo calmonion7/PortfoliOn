@@ -3,7 +3,7 @@ from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends, Query
 from services.leverage_service import get_leverage_data, get_coverage, backfill_with_progress, _backfill_progress
 from services.lending_service import get_lending_data, fetch_and_store as lending_fetch_and_store
 from services import job_runs
-from auth import require_admin, get_current_user
+from auth import require_admin, get_current_user, is_admin
 from services.market_indicators import (
     get_treasury,
     get_m7_earnings,
@@ -470,9 +470,12 @@ def leverage_backfill(
 
 
 @router.get("/leverage/backfill/progress")
-def leverage_backfill_progress(_: str = Depends(get_current_user)):
+def leverage_backfill_progress(user_id: str = Depends(get_current_user)):
     import services.leverage_service as svc
-    return svc._backfill_progress
+    if is_admin(user_id):
+        return svc._backfill_progress
+    # 오류 내용은 관리자에게만 준다. 원본은 백필이 계속 쓰므로 고치지 않고 사본을 준다.
+    return {**svc._backfill_progress, "error": ""}
 
 
 @router.get("/lending")

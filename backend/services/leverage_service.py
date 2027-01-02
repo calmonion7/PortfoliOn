@@ -28,14 +28,18 @@ _F_MKT_CAP     = "lstgMrktTotAmt"
 def _kofia_get(endpoint: str, extra_params: str = "") -> list[dict]:
     """KOFIA 공공데이터포털 API 조회. 전체 페이지를 순환하여 반환."""
     key = os.environ.get("KOFIA_API_KEY", "")
+    ep = endpoint.split("/")[-1]
     page_size = 1000
     all_items: list[dict] = []
     page = 1
     while True:
         url = f"{endpoint}?serviceKey={key}&resultType=json&numOfRows={page_size}&pageNo={page}{extra_params}"
-        r = requests.get(url, timeout=30, headers={"User-Agent": "Mozilla/5.0"})
+        try:
+            r = requests.get(url, timeout=30, headers={"User-Agent": "Mozilla/5.0"})
+        except requests.RequestException as e:
+            # 실패 종류만 남긴다 — 원래 예외의 글은 옮기지 않는다.
+            raise Exception(f"요청 실패 [{ep}]: {type(e).__name__}") from None
         if not r.ok:
-            ep = endpoint.split("/")[-1]
             raise Exception(f"HTTP {r.status_code} [{ep}]: {r.text[:300]}")
         body = r.json()["response"]["body"]
         items_field = body.get("items") or {}
