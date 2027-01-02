@@ -898,14 +898,15 @@ admin 목록 `pages/AnalystReports.jsx`는 `LensReport`의 `SIGNAL_META`로 신�
   (마운트 자동 조회 ↔ `saveCandidate` 후 재조회) · `hooks/useTrackedStocks.js` ·
   `components/reports/ConsensusChart.jsx` · task#379·#380·#383이 더한 것 — `hooks/usePortfolioData.js`
   (`allGenRef`·`dashGenRef`) · `hooks/useReportList.js`(`listGenRef`) · `hooks/useReportGeneration.js` ·
-  `pages/Recommendations.jsx`(`chipGenRef`) · `pages/AdminAnalytics.jsx`(`histGenRef`).
+  `pages/Recommendations.jsx`(`chipGenRef`) · `pages/AdminAnalytics.jsx`(`histGenRef`) ·
+  `pages/Reports.jsx` 그외 탭 목록(`othersGenRef`).
   같은 원리의 변형으로 `components/StockSearchBox.jsx`는 세대 대신 **질의 문자열 identity**
   (`latestQuery`)로 `.then`·`.catch`·`.finally`를 모두 게이트한다.
 - **`cancelled` 플래그 + cleanup** — 이펙트 의존성(주로 `ticker`·비교 날짜·월)이 바뀔 때.
   `HistoryTab.jsx` · `DetailTab.jsx::BacklogSection` + 형제 섹션 8종(UsInsider · InsiderTrades ·
   UsSupply · LatestDisclosures · ShortSell · Supply · InvestorTrend · GuruHolders) · `pages/Calendar.jsx`
   (월 이펙트 — `.finally`도 게이트, 새로고침 버튼 `disabled={loading}`이 그 이빨) · `pages/SectorTab.jsx` ·
-  `pages/Reports.jsx`.
+  `pages/Reports.jsx` 상세 조회.
 - **폴링 틱 겹침 방지(`inFlight` 스킵)** — `setInterval` 폴러가 응답보다 짧은 간격으로 틱을 쏘면 착지
   순서가 뒤바뀌어 진행률이 역행한다. 직전 틱 응답 대기 중이면 그 틱을 건너뛴다:
   `pages/ConsensusSettings.jsx` · `GuruCrawlNow.jsx` · `LeverageBackfillSettings.jsx` · `ReportManualGen.jsx` ·
