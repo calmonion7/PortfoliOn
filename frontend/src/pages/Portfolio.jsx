@@ -118,159 +118,150 @@ export default function Portfolio() {
   const animatedTotalValue = useCountUp(hasFetched ? (totalValue ?? totalCost) : null)
   const animatedTotalPnl = useCountUp(totalPnl)
 
-  if (isMobile) return (
+  // 틀은 하나여야 한다 — 폭에 따라 다른 뿌리를 반환하면 React가 분석 탭을 새로 만들어 고른 지표와 적던 비중이 지워지고 자료를 다시 받는다.
+  return (
     <>
-      <header className="appbar">
-        <h1>포트폴리오</h1>
-      </header>
-
-      <div className="hero">
-        <div className="label">{totalValue != null ? '평가금액' : '투자 원가'} · {new Date().toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })} · {krFreshnessLabel()}</div>
-        <FlashValue as="div" className="val tnum mono" value={totalValue ?? totalCost} tick={priceTick} title={`₩${Math.round(totalValue ?? totalCost).toLocaleString('ko-KR')}`}>{fmtKrwCompact(animatedTotalValue)}</FlashValue>
-        {totalPnl != null ? (
-          <div className={`delta tnum mono ${totalPnl >= 0 ? 'up' : 'down'}`}>
-            {animatedTotalPnl >= 0 ? '+' : ''}₩{fmt(Math.abs(animatedTotalPnl), 0)}
-            {totalPnlPct != null && <span style={{ marginLeft: 6, fontSize: 13 }}>({totalPnlPct >= 0 ? '+' : ''}{totalPnlPct.toFixed(1)}%)</span>}
-          </div>
-        ) : (
-          <div className="delta muted tnum mono">{stocks.length}개 보유 · 관심 {watchlist.length}</div>
-        )}
-        {totalPnl != null && (
-          <div className="delta muted tnum mono" style={{ fontSize: 12, marginTop: 2 }}>{stocks.length}개 보유 · 원가 ₩{fmt(totalCost, 0)}</div>
-        )}
-        {totalValueUsd != null && (
-          <div className="delta muted tnum mono" style={{ fontSize: 12, marginTop: 1 }}>
-            ${fmt(totalValueUsd, 2)} · 기준환율 ₩{fmt(fx, 0)}
-          </div>
-        )}
-      </div>
-
-      <div className="seg-pad">
-        <div className="seg">
-          <button className={tab === 'dash' ? 'is-active' : ''} onClick={() => { setTab('dash'); fetchDashboard(); trackEvent('tab_dash') }}>
-            대시보드
-          </button>
-          <button className={tab === 'analysis' ? 'is-active' : ''} onClick={() => { setTab('analysis'); trackEvent('tab_analysis') }}>
-            분석
-          </button>
-        </div>
-      </div>
-
-      {tab === 'dash' && (
-        <div style={{ padding: '0 20px 100px' }}>
-          <DashboardGrid cards={dashboardCards} totals={dashboardTotals} loading={dashboardLoading} tick={priceTick} hasHoldings={stocks.length > 0} retriesExhausted={dashRetriesExhausted} onRetry={handleDashRetry} />
-        </div>
-      )}
-
-      {tab === 'analysis' && (
+      {isMobile && (
         <>
+          <header className="appbar">
+            <h1>포트폴리오</h1>
+          </header>
+
+          <div className="hero">
+            <div className="label">{totalValue != null ? '평가금액' : '투자 원가'} · {new Date().toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })} · {krFreshnessLabel()}</div>
+            <FlashValue as="div" className="val tnum mono" value={totalValue ?? totalCost} tick={priceTick} title={`₩${Math.round(totalValue ?? totalCost).toLocaleString('ko-KR')}`}>{fmtKrwCompact(animatedTotalValue)}</FlashValue>
+            {totalPnl != null ? (
+              <div className={`delta tnum mono ${totalPnl >= 0 ? 'up' : 'down'}`}>
+                {animatedTotalPnl >= 0 ? '+' : ''}₩{fmt(Math.abs(animatedTotalPnl), 0)}
+                {totalPnlPct != null && <span style={{ marginLeft: 6, fontSize: 13 }}>({totalPnlPct >= 0 ? '+' : ''}{totalPnlPct.toFixed(1)}%)</span>}
+              </div>
+            ) : (
+              <div className="delta muted tnum mono">{stocks.length}개 보유 · 관심 {watchlist.length}</div>
+            )}
+            {totalPnl != null && (
+              <div className="delta muted tnum mono" style={{ fontSize: 12, marginTop: 2 }}>{stocks.length}개 보유 · 원가 ₩{fmt(totalCost, 0)}</div>
+            )}
+            {totalValueUsd != null && (
+              <div className="delta muted tnum mono" style={{ fontSize: 12, marginTop: 1 }}>
+                ${fmt(totalValueUsd, 2)} · 기준환율 ₩{fmt(fx, 0)}
+              </div>
+            )}
+          </div>
+
           <div className="seg-pad">
             <div className="seg">
-              <button className={analysisTab === 'sector' ? 'is-active' : ''} onClick={() => setAnalysisTab('sector')}>섹터</button>
-              <button className={analysisTab === 'macro' ? 'is-active' : ''} onClick={() => setAnalysisTab('macro')}>매크로</button>
-              <button className={analysisTab === 'correlation' ? 'is-active' : ''} onClick={() => setAnalysisTab('correlation')}>상관관계</button>
-              <button className={analysisTab === 'rebalance' ? 'is-active' : ''} onClick={() => setAnalysisTab('rebalance')}>리밸런싱</button>
-              <button className={analysisTab === 'exposure' ? 'is-active' : ''} onClick={() => setAnalysisTab('exposure')}>노출</button>
+              <button className={tab === 'dash' ? 'is-active' : ''} onClick={() => { setTab('dash'); fetchDashboard(); trackEvent('tab_dash') }}>
+                대시보드
+              </button>
+              <button className={tab === 'analysis' ? 'is-active' : ''} onClick={() => { setTab('analysis'); trackEvent('tab_analysis') }}>
+                분석
+              </button>
             </div>
           </div>
-          <div className="m-page">
-            <RevealSection key={analysisTab}>
-              {analysisTab === 'sector' && <SectorTab />}
-              {analysisTab === 'macro' && <MacroTab />}
-              {analysisTab === 'correlation' && <Analytics />}
-              {analysisTab === 'rebalance' && <RebalanceTab />}
-              {analysisTab === 'exposure' && <ExposureTab />}
-            </RevealSection>
-          </div>
+
+          {tab === 'analysis' && (
+            <div className="seg-pad">
+              <div className="seg">
+                <button className={analysisTab === 'sector' ? 'is-active' : ''} onClick={() => setAnalysisTab('sector')}>섹터</button>
+                <button className={analysisTab === 'macro' ? 'is-active' : ''} onClick={() => setAnalysisTab('macro')}>매크로</button>
+                <button className={analysisTab === 'correlation' ? 'is-active' : ''} onClick={() => setAnalysisTab('correlation')}>상관관계</button>
+                <button className={analysisTab === 'rebalance' ? 'is-active' : ''} onClick={() => setAnalysisTab('rebalance')}>리밸런싱</button>
+                <button className={analysisTab === 'exposure' ? 'is-active' : ''} onClick={() => setAnalysisTab('exposure')}>노출</button>
+              </div>
+            </div>
+          )}
         </>
       )}
-    </>
-  )
 
-  return (
-    <div className="page">
-      <div className="page-head">
-        <div>
-          <h1 className="page-title">내 포트폴리오</h1>
-          <p className="page-sub">{new Date().toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' })} · <PriceFreshness lastUpdated={lastUpdated} /></p>
-        </div>
-      </div>
-
-      {/* KPI 4종 */}
-      <div className="kpi-row">
-        <div className="kpi">
-          <div className="label">{totalValue != null ? '평가금액' : '투자 원가'}</div>
-          <FlashValue as="div" className="val tnum mono" value={totalValue ?? totalCost} tick={priceTick} title={`₩${Math.round(totalValue ?? totalCost).toLocaleString('ko-KR')}`}>{fmtKrwCompact(animatedTotalValue)}</FlashValue>
-          {totalPnl != null && (
-            <div className={`delta tnum mono ${totalPnl >= 0 ? 'up' : 'down'}`} style={{ marginTop: 4 }}>
-              {animatedTotalPnl >= 0 ? '+' : ''}₩{fmt(Math.abs(animatedTotalPnl), 0)}
-              {totalPnlPct != null && <span style={{ marginLeft: 5, fontSize: 12 }}>({totalPnlPct >= 0 ? '+' : ''}{totalPnlPct.toFixed(1)}%)</span>}
+      <div className={isMobile ? 'm-page' : 'page'}>
+        {!isMobile && (
+          <>
+            <div className="page-head">
+              <div>
+                <h1 className="page-title">내 포트폴리오</h1>
+                <p className="page-sub">{new Date().toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' })} · <PriceFreshness lastUpdated={lastUpdated} /></p>
+              </div>
             </div>
-          )}
-          {totalValue != null && (
-            <div className="delta muted tnum mono" style={{ fontSize: 12, marginTop: 2 }}>원가 ₩{fmt(totalCost, 0)}</div>
-          )}
-          {totalValueUsd != null && (
-            <div className="delta muted tnum mono" style={{ fontSize: 12, marginTop: 1 }}>
-              ${fmt(totalValueUsd, 2)} · 기준환율 ₩{fmt(fx, 0)}
-            </div>
-          )}
-        </div>
-        <div className="kpi">
-          <div className="label">보유 종목</div>
-          <div className="val tnum mono">{stocks.length}</div>
-          <div className="delta muted tnum mono">
-            미국 {stocks.filter(h => (h.market || 'US') === 'US').length} · 한국 {stocks.filter(h => h.market === 'KR').length}
-          </div>
-        </div>
-        <div className="kpi">
-          <div className="label">관심 종목</div>
-          <div className="val tnum mono">{watchlist.length}</div>
-          <div className="delta muted tnum mono">
-            미국 {watchlist.filter(h => (h.market || 'US') === 'US').length} · 한국 {watchlist.filter(h => h.market === 'KR').length}
-          </div>
-        </div>
-        <div className="kpi">
-          <div className="label">총 종목</div>
-          <div className="val tnum mono">{stocks.length + watchlist.length}</div>
-          <div className="delta muted tnum mono">보유 {stocks.length} · 관심 {watchlist.length}</div>
-        </div>
-      </div>
 
-      {/* 세그먼트 탭 — 새로고침 액션은 탭바와 분리(우측 icon-only ui/Button) */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
-        <div className="tabs">
-          <button className={tab === 'dash' ? 'is-active' : ''} onClick={() => { setTab('dash'); fetchDashboard(); trackEvent('tab_dash') }}>대시보드</button>
-          <button className={tab === 'analysis' ? 'is-active' : ''} onClick={() => { setTab('analysis'); trackEvent('tab_analysis') }}>분석</button>
-        </div>
-        {tab === 'dash' && (
-          <Button
-            variant="ghost"
-            size="sm"
-            iconOnly
-            icon="↺"
-            onClick={() => fetchDashboard({ invalidate: true })}
-            disabled={dashboardLoading}
-            loading={dashboardLoading}
-            title="새로고침"
-            aria-label="새로고침"
-            style={{ marginLeft: 'auto' }}
-          />
+            {/* KPI 4종 */}
+            <div className="kpi-row">
+              <div className="kpi">
+                <div className="label">{totalValue != null ? '평가금액' : '투자 원가'}</div>
+                <FlashValue as="div" className="val tnum mono" value={totalValue ?? totalCost} tick={priceTick} title={`₩${Math.round(totalValue ?? totalCost).toLocaleString('ko-KR')}`}>{fmtKrwCompact(animatedTotalValue)}</FlashValue>
+                {totalPnl != null && (
+                  <div className={`delta tnum mono ${totalPnl >= 0 ? 'up' : 'down'}`} style={{ marginTop: 4 }}>
+                    {animatedTotalPnl >= 0 ? '+' : ''}₩{fmt(Math.abs(animatedTotalPnl), 0)}
+                    {totalPnlPct != null && <span style={{ marginLeft: 5, fontSize: 12 }}>({totalPnlPct >= 0 ? '+' : ''}{totalPnlPct.toFixed(1)}%)</span>}
+                  </div>
+                )}
+                {totalValue != null && (
+                  <div className="delta muted tnum mono" style={{ fontSize: 12, marginTop: 2 }}>원가 ₩{fmt(totalCost, 0)}</div>
+                )}
+                {totalValueUsd != null && (
+                  <div className="delta muted tnum mono" style={{ fontSize: 12, marginTop: 1 }}>
+                    ${fmt(totalValueUsd, 2)} · 기준환율 ₩{fmt(fx, 0)}
+                  </div>
+                )}
+              </div>
+              <div className="kpi">
+                <div className="label">보유 종목</div>
+                <div className="val tnum mono">{stocks.length}</div>
+                <div className="delta muted tnum mono">
+                  미국 {stocks.filter(h => (h.market || 'US') === 'US').length} · 한국 {stocks.filter(h => h.market === 'KR').length}
+                </div>
+              </div>
+              <div className="kpi">
+                <div className="label">관심 종목</div>
+                <div className="val tnum mono">{watchlist.length}</div>
+                <div className="delta muted tnum mono">
+                  미국 {watchlist.filter(h => (h.market || 'US') === 'US').length} · 한국 {watchlist.filter(h => h.market === 'KR').length}
+                </div>
+              </div>
+              <div className="kpi">
+                <div className="label">총 종목</div>
+                <div className="val tnum mono">{stocks.length + watchlist.length}</div>
+                <div className="delta muted tnum mono">보유 {stocks.length} · 관심 {watchlist.length}</div>
+              </div>
+            </div>
+
+            {/* 세그먼트 탭 — 새로고침 액션은 탭바와 분리(우측 icon-only ui/Button) */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
+              <div className="tabs">
+                <button className={tab === 'dash' ? 'is-active' : ''} onClick={() => { setTab('dash'); fetchDashboard(); trackEvent('tab_dash') }}>대시보드</button>
+                <button className={tab === 'analysis' ? 'is-active' : ''} onClick={() => { setTab('analysis'); trackEvent('tab_analysis') }}>분석</button>
+              </div>
+              {tab === 'dash' && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
+                  icon="↺"
+                  onClick={() => fetchDashboard({ invalidate: true })}
+                  disabled={dashboardLoading}
+                  loading={dashboardLoading}
+                  title="새로고침"
+                  aria-label="새로고침"
+                  style={{ marginLeft: 'auto' }}
+                />
+              )}
+            </div>
+
+            {tab === 'analysis' && (
+              <div className="tabs" style={{ marginBottom: 20 }}>
+                <button className={analysisTab === 'sector' ? 'is-active' : ''} onClick={() => setAnalysisTab('sector')}>섹터</button>
+                <button className={analysisTab === 'macro' ? 'is-active' : ''} onClick={() => setAnalysisTab('macro')}>매크로</button>
+                <button className={analysisTab === 'correlation' ? 'is-active' : ''} onClick={() => setAnalysisTab('correlation')}>상관관계</button>
+                <button className={analysisTab === 'rebalance' ? 'is-active' : ''} onClick={() => setAnalysisTab('rebalance')}>리밸런싱</button>
+                <button className={analysisTab === 'exposure' ? 'is-active' : ''} onClick={() => setAnalysisTab('exposure')}>노출</button>
+              </div>
+            )}
+          </>
         )}
-      </div>
 
-      {/* 대시보드 탭 */}
-      {tab === 'dash' && <DashboardGrid cards={dashboardCards} totals={dashboardTotals} loading={dashboardLoading} tick={priceTick} hasHoldings={stocks.length > 0} retriesExhausted={dashRetriesExhausted} onRetry={handleDashRetry} />}
+        {/* 대시보드 탭 */}
+        {tab === 'dash' && <DashboardGrid cards={dashboardCards} totals={dashboardTotals} loading={dashboardLoading} tick={priceTick} hasHoldings={stocks.length > 0} retriesExhausted={dashRetriesExhausted} onRetry={handleDashRetry} />}
 
-      {tab === 'analysis' && (
-        <div>
-          <div className="tabs" style={{ marginBottom: 20 }}>
-            <button className={analysisTab === 'sector' ? 'is-active' : ''} onClick={() => setAnalysisTab('sector')}>섹터</button>
-            <button className={analysisTab === 'macro' ? 'is-active' : ''} onClick={() => setAnalysisTab('macro')}>매크로</button>
-            <button className={analysisTab === 'correlation' ? 'is-active' : ''} onClick={() => setAnalysisTab('correlation')}>상관관계</button>
-            <button className={analysisTab === 'rebalance' ? 'is-active' : ''} onClick={() => setAnalysisTab('rebalance')}>리밸런싱</button>
-            <button className={analysisTab === 'exposure' ? 'is-active' : ''} onClick={() => setAnalysisTab('exposure')}>노출</button>
-          </div>
+        {tab === 'analysis' && (
           <RevealSection key={analysisTab}>
             {analysisTab === 'sector' && <SectorTab />}
             {analysisTab === 'macro' && <MacroTab />}
@@ -278,8 +269,8 @@ export default function Portfolio() {
             {analysisTab === 'rebalance' && <RebalanceTab />}
             {analysisTab === 'exposure' && <ExposureTab />}
           </RevealSection>
-        </div>
-      )}
-    </div>
+        )}
+      </div>
+    </>
   )
 }
