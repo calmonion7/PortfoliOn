@@ -1,4 +1,4 @@
-// 시장 「수급지표」·「시장지표」 카드의 제목이 278·360·390·1280 폭에서 글자 중간에 끊기지 않고, 요약과 펼침 표시가 카드 안에 있는지 본다. launch-local.sh 로 띄운 것에서만 쓴다.
+// 시장 「수급지표」·「시장지표」 카드의 제목과 오류 안내 글이 278·360·390·1280 폭에서 글자 중간에 끊기지 않고, 요약과 펼침 표시가 카드 안에 있는지 본다. launch-local.sh 로 띄운 것에서만 쓴다.
 // 전용 DB 에는 시장 자료가 없고 서버는 바깥에 물으므로, /api/market/ 는 브라우저에서 모두 지어낸 응답으로 막는다.
 // 사용:  BASE·PORTFOLION_TEST_PASSWORD 는 instance.env 의 값. node .claude/skills/verify-portfolion/scripts/market-card-title.mjs --out <캡처 폴더>
 import { drive } from "./lib.mjs";
@@ -31,8 +31,8 @@ await drive("market-card-title", "http://127.0.0.1:4370", async (t) => {
   });
   await page.emulateMedia({ reducedMotion: "reduce" }); // 카드는 화면에 들어올 때 나타난다. 캡처에 다 남게
 
-  /** 보이는 카드 머리마다: 제목, 두 줄에 걸친 낱말, 카드 밖으로 나간 오른쪽 글자 */
-  const heads = () => page.evaluate(() => [...document.querySelectorAll(".mkt-title")].filter((el) => el.getClientRects().length).map((el) => {
+  /** 요소 안에서 두 줄에 걸친 낱말 */
+  const splitWords = (el) => {
     const split = [], walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let n = walk.nextNode(); n; n = walk.nextNode()) {
       for (const m of n.data.matchAll(/\S+/g)) {
@@ -42,6 +42,13 @@ await drive("market-card-title", "http://127.0.0.1:4370", async (t) => {
         if (new Set([...range.getClientRects()].map((b) => Math.round(b.top))).size !== 1) split.push(m[0]);
       }
     }
+    return split;
+  };
+  // 브라우저 안에서 함께 쓰게 페이지를 열 때마다 심는다
+  await page.addInitScript(`window.splitWords = ${splitWords}`);
+  /** 보이는 카드 머리마다: 제목, 두 줄에 걸친 낱말, 카드 밖으로 나간 오른쪽 글자 */
+  const heads = () => page.evaluate(() => [...document.querySelectorAll(".mkt-title")].filter((el) => el.getClientRects().length).map((el) => {
+    const split = window.splitWords(el);
     const head = el.parentElement, card = head.parentElement.getBoundingClientRect();
     const out = [...head.querySelectorAll("span")].filter((n) => !el.contains(n)).filter((n) => {
       const b = n.getBoundingClientRect();
@@ -121,6 +128,9 @@ await drive("market-card-title", "http://127.0.0.1:4370", async (t) => {
     }));
     const broken = marks.filter((m) => m.lines !== 1);
     ok(`${width} 시장지표 오류: 「오류」가 한 줄이다`, marks.some((m) => m.title === "삼성전자+SK하이닉스 vs KOSPI 나머지 전체 순이익") && broken.length === 0, `오류 카드 ${marks.length}개, 갈라짐: ${broken.map((m) => m.title).join(", ")}`);
+    const notes = await page.getByText("데이터를 불러오지 못했습니다.").evaluateAll((els) => els.filter((el) => el.getClientRects().length).map((el) => window.splitWords(el)));
+    const torn = notes.filter((s) => s.length);
+    ok(`${width} 시장지표 오류: 안내 글의 낱말이 줄 사이에서 쪼개지지 않는다`, notes.length > 0 && torn.length === 0, `안내 글 ${notes.length}개, 쪼개짐: ${torn.map((s) => s.join(", ")).join(" / ")}`);
     await snap(`${width}-indicators-error`);
   }
 });
